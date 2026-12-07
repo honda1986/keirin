@@ -303,6 +303,7 @@
   .kb.cf1 { background: var(--panel2); color: var(--muted); }
   .kb.cf0 { background: rgba(228,114,107,.14); color: var(--red); }
   .kb.cfn { background: var(--panel2); color: var(--dim); font-weight: 700; }
+  .kb.nl { background: var(--panel2); color: var(--muted); font-weight: 700; }   /* 並び待ち(2026-12-07〜) */
   .confnote { font-size: 10px; color: var(--muted); margin: 6px 2px 0; line-height: 1.6; }
   /* レースタブの日付(過去の日の全レース。2026-11-24〜・hikitsugi §4-69) */
   .daynav { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
@@ -1892,6 +1893,10 @@ function renderSearch() {
 // 全レースの一覧(場ごと)。Ⓓ の印は締切前の倍率で変わるので、paintShoubu から D_KEYS が変わったときだけ描き直す
 let D_KEYS = new Set(), D_SIG = "", A_KEYS = new Set();   // A_KEYS = Ⓐ(AI が外した1番人気ライン)の買い目があるレース
 // 並び予想の小さい図(レースの一覧の1行)。x = { lines, front, seri }
+// 並び予想がまだ出ていないレース(fetch.js の linesMissing と同じ。2026-12-07〜・hikitsugi §4-75)。
+//   ミッドナイトなどは朝は出走表だけで並び予想が無く、全員が単騎になる。live.yml が30分おきに取り直す。ガールズ(score が無い)は対象外
+const linesMissing = (x) => !!x && x.score != null && (x.noLines === true ||
+  (Array.isArray(x.lines) && x.lines.length >= 5 && x.lines.every((l, i) => Array.isArray(l) && l.length === 1 && l[0] === i + 1)));
 function miniLines(x) {
   const L = x.lines || [], fr = x.front;
   const top = Array.isArray(fr) && fr.length === L.length ? fr.indexOf(Math.max(...fr)) : -1;
@@ -1926,7 +1931,7 @@ function renderRaceList() {
     if (folded) continue;
     html += '<div class="vbox">' + rs.map((x) => '<div class="rrow' + (shoubuOn(x) ? " hot" : "") + '" onclick="loadRace(\'' + esc2(x.key).replace(/'/g, "\\'") + '\')">' +
       '<span class="rno">' + rnoOf(x) + 'R</span><span class="rt">' + (x.startTime || "") + '</span><span class="rl">' + mini(x) + "</span>" +
-      '<span class="rr"><span class="bd">' + (shoubuOn(x) ? '<span class="kb hot">🔥</span>' + confBadge(SHOUBU_ROWS.find((r) => r.key === x.key), false) : "") + (D_KEYS.has(x.key) ? '<span class="kb d">Ⓓ</span>' : "") + (A_KEYS.has(x.key) ? '<span class="kb a">Ⓐ</span>' : "") +
+      '<span class="rr"><span class="bd">' + (x.noLines ? '<span class="kb nl" title="並び予想がまだ出ていません(30分おきに取り直します)">並び待ち</span>' : "") + (shoubuOn(x) ? '<span class="kb hot">🔥</span>' + confBadge(SHOUBU_ROWS.find((r) => r.key === x.key), false) : "") + (D_KEYS.has(x.key) ? '<span class="kb d">Ⓓ</span>' : "") + (A_KEYS.has(x.key) ? '<span class="kb a">Ⓐ</span>' : "") +
       (FAV2_MAP[x.key] ? '<span class="kb fav" title="3連複の1番人気(' + FAV2_MAP[x.key].odds + '倍)が当たる見込み。参考・買い方ではない">本命' + Math.round(FAV2_MAP[x.key].p * 100) + "%</span>" : "") + "</span>" + resultChip(x) + "</span></div>").join("") + "</div>";
   }
   box.innerHTML = html || '<div class="empty">' + (searchFilter === "shoubu" ? "🔥・Ⓓ・Ⓐ のレースは今のところありません（「すべて」で全レース。Ⓓ・Ⓐは締切15分前から）" : "該当なし") + "</div>";
@@ -2121,6 +2126,7 @@ async function loadTodayRaces(quiet) {
         sub: (x.fLabel || "") + " " + patLabel(x.pattern), klass: x.klass,
         shoubu: isShoubu(rankedOfRow(x), x.lines || [], !!x.ss, x.seri),
         raw: x.raw || "", riders: x.riders || null, lines: x.lines || [], place: x.place || "", raceNo: x.raceNo || "",
+        noLines: linesMissing(x),   // 並び予想がまだ(レース一覧に「並び待ち」。§4-75)
         front: Array.isArray(x.front) && Array.isArray(x.lines) && x.front.length === x.lines.length ? x.front : null,
         seri: Array.isArray(x.seri) ? x.seri : null,
         ai: Array.isArray(x.ai) && x.ai.length === 4 ? x.ai : null,   // WINTICKET の AI予想の4車(Ⓐ・aifav.js。2026-11-03〜)
