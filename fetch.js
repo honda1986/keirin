@@ -121,7 +121,7 @@ async function pool(items, worker) {
 
 // HTML → テキスト、並び予想の読み取りは cardtext.js(scorefill.js と共用)
 // compactCard(ページを予想に必要な部分だけのテキストにする)も cardtext.js(pastcard.js と共用)
-const { compactCard, htmlToText, withNarabiText } = require("./cardtext.js");
+const { compactCard, htmlToText, withNarabiText, narabiFromHtml } = require("./cardtext.js");
 const WT = require("./wt.js");
 
 // ---- 楽天Kドリームス(2026-10-22 まで使っていた取得元。2026-11-15 から WINTICKET が取れないときの予備・hikitsugi §4-57) ----
@@ -145,6 +145,12 @@ function parseDayIndex(html) {
 }
 
 const MARK_COUNT = { races: 0, withHon: 0, inferred: 0 };   // ログ用(数だけ)
+// 並び予想がまだ出ていないレースか(2026-12-07〜・hikitsugi §4-75)。ミッドナイトなどは、朝は出走表だけ出ていて並び予想が無いことがある
+//   (2026-12-07 岐阜・奈良: 朝の取得で全員が単騎になり、夕方の取り直し(main.yml 16:50)も GitHub の定時実行が動かず、夜まで並びが無かった)。
+//   noLines = Kドリームスのページに並び予想の欄が無かった(buildOne が付ける)。付いていない前の記録は「全員が単騎で車番の順」で見分ける。
+//   ガールズ(score が null)はもともとラインが無いので対象にしない。live.yml が30分おきに --pending で取り直す
+const linesMissing = (x) => !!x && x.score != null && (x.noLines === true ||
+  (Array.isArray(x.lines) && x.lines.length >= 5 && x.lines.every((l, i) => Array.isArray(l) && l.length === 1 && l[0] === i + 1)));
 function buildEntry(text, item) {
   const p = parseCard(text, TRACK_NAMES);
   if (!p || !Array.isArray(p.entries) || p.entries.length < 5) throw new Error("選手データ不足 " + (p?.entries?.length ?? 0));
@@ -311,12 +317,19 @@ async function main() {
   console.log("今日のレース:", list.length, "件");
   if (!list.length) { console.error("レースが1件も見つかりません。開催が無いか、ページ構造が変わっています。"); process.exit(1); }
   const sameDay = (x) => { const m = String(x.date || "").match(/(\d{4})年(\d{1,2})月(\d{1,2})日/); return !!m && m[1] + m[2].padStart(2, "0") + m[3].padStart(2, "0") === d8; };
+  // --pending で並び予想を取り直すレース(今日の races.json にあって並び予想がまだのもの。発走前だけ)
+  const waitLines = new Set();
   if (PENDING_ONLY) {
-    let have = null;
-    try { have = new Set((DF.read(path.join(__dirname, "races.json")).races || []).filter(sameDay).map((x) => x.key)); } catch (e) { /* 読めない */ }
-    if (!have || !have.size) { console.log("今日の races.json がまだ無いので、取り直し(全部)に任せます"); return; }
-    list = list.filter((it) => !have.has(it.place + "_" + it.raceNo));
-    console.log("出走表待ちのレース:", list.length, "件");
+    let prev = null;
+    try { prev = (DF.read(path.join(__dirname, "races.json")).races || []).filter(sameDay); } catch (e) { /* 読めない */ }
+    if (!prev || !prev.length) { console.log("今日の races.json がまだ無いので、取り直し(全部)に任せます"); return; }
+    const have = new Set(prev.map((x) => x.key));
+    const hm = (t) => { const m = String(t || "").match(/(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, "0") + ":" + m[2] : null; };
+    const nowHM = jst.toISOString().slice(11, 16);
+    for (const x of prev) if (linesMissing(x) && !(hm(x.startTime) && hm(x.startTime) <= nowHM)) waitLines.add(x.key);
+    const nMiss = list.filter((it) => !have.has(it.place + "_" + it.raceNo)).length;
+    list = list.filter((it) => !have.has(it.place + "_" + it.raceNo) || waitLines.has(it.place + "_" + it.raceNo));
+    console.log("出走表待ちのレース:", nMiss, "件 / 並び予想待ちのレース:", list.length - nMiss, "件");
     if (!list.length) return;
   }
 
@@ -328,8 +341,10 @@ async function main() {
     let e;
     if (item.src === "kd") {
       // Kドリームス: 並び予想を1行のテキストに直してからページ全体をテキストに(2026-10-22 までと同じ。AI予想・H は無い)
-      const text = htmlToText(withNarabiText(await get(item.url)));
-      e = buildEntry(text, item);
+      const html = await get(item.url);
+      e = buildEntry(htmlToText(withNarabiText(html)), item);
+      // 並び予想の欄がまだ無く、全員が単騎になったレース(linesMissing。live.yml が --pending で取り直す)
+      if (!narabiFromHtml(html) && (e.lines || []).every((l) => l.length === 1)) e.noLines = true;
     } else {
       const html = item.rno === 1 && firstPage[item.slug] ? firstPage[item.slug] : await get(item.url);
       const R = WT.query(WT.stateOf(html), "FETCH_KEIRIN_RACE");
@@ -342,7 +357,14 @@ async function main() {
     console.log("  OK", e.place, e.raceNo, (e.score != null ? e.score + "%" : "ガールズ"), "ライン=" + JSON.stringify(e.lines));
   }
   console.log(" 出走表の予想印: ◎が読めた " + MARK_COUNT.withHon + " / " + MARK_COUNT.races + " レース(1番車の印を推定 " + MARK_COUNT.inferred + ")");
-  if (PENDING_ONLY && !races.length) { console.log("まだ出走表が出ていません(" + failed.length + "件)。次の回でまた見ます"); return; }
+  if (PENDING_ONLY && waitLines.size) {
+    // 取り直しても並び予想がまだのレースは、前の記録と同じなので書かない(races.json を毎回書き直さない)
+    const still = races.filter((e) => waitLines.has(e.key) && linesMissing(e));
+    if (still.length) { for (const e of still) races.splice(races.indexOf(e), 1); console.log(" 並び予想はまだでした:", still.length, "件(次の回でまた見ます)"); }
+    const got = races.filter((e) => waitLines.has(e.key)).length;
+    if (got) console.log(" 並び予想が取れたレース:", got, "件");
+  }
+  if (PENDING_ONLY && !races.length) { console.log("まだ出走表・並び予想が出ていません(取れなかった " + failed.length + "件)。次の回でまた見ます"); return; }
   const builtN = races.length;
 
   // 同じ日の races.json にあって今回取れなかったレース(トップページから消えた場など)は残す
@@ -370,6 +392,8 @@ async function main() {
   const haveKeys = new Set(races.map((x) => x.key));
   const pending = failed.filter((it) => !haveKeys.has(it.place + "_" + it.raceNo)).map((it) => ({ place: it.place, raceNo: it.raceNo }));
   if (pending.length) console.log(" 出走表待ち:", pending.length, "件(" + new Set(pending.map((x) => x.place)).size + "場)");
+  const noLn = races.filter(linesMissing);
+  if (noLn.length) console.log(" 並び予想がまだのレース:", noLn.length, "件(" + new Set(noLn.map((x) => x.place)).size + "場。live.yml が30分おきに取り直す)");
   // アプリは { updatedAt, count, races } の形を期待している(配列そのままだと読めない)
   // RACES_OUT を指定したときはそこに書き、得点ログ(scores.json)には触らない。
   // PC の予備取得(pc/runner.js)が、GitHub の朝の更新が遅れた日に手元だけで使うため。
@@ -383,7 +407,7 @@ async function main() {
   // Kドリームスには前得点が無いので、毎日の得点を貯めて「前回の開催との差」で代用する。
   // ★ここが失敗してもレース取得自体は成功させる(races.json は既に書いてある)。
   if (process.env.RACES_OUT) { console.log(" 書き出し先:", outPath, "(得点ログは更新しない)"); return; }
-  if (PENDING_ONLY) { console.log(" 出走表待ちだったレースを足しました:", builtN, "件(得点ログは次の取り直しで)"); return; }
+  if (PENDING_ONLY) { console.log(" 出走表待ち・並び予想待ちだったレースを足しました:", builtN, "件(得点ログは次の取り直しで)"); return; }
   try {
     const SL = require("./scorelog.js");
     const store = SL.load();
