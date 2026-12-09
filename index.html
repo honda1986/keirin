@@ -1898,26 +1898,23 @@ let D_KEYS = new Set(), D_SIG = "", A_KEYS = new Set();   // A_KEYS = Ⓐ(AI が
 // 並び予想の小さい図(レースの一覧の1行)。x = { lines, front, seri }
 // ---- 決着しやすさ(kessoku.js・2026-12-09〜・hikitsugi §4-76): 本命ラインの先頭・番手で1・2着になる見込み。表示と記録だけ(買い方は変えない) ----
 //   今日のレースで並びを変えていなければ、出走表を取ったときの値(races.json の kp)。過去・貼り付けたレースはその場で計算する
-//   Ⓐは「決着しにくい」レースのほうが成績が良かった(2025-01〜2026-10 しにくい135%・ふつう104%・しやすい90%)ので、記録を取って確かめる
-let ANA_KP = null;   // いま開いているレースの決着しやすさ { p, a, b }(買い目の Ⓐ の欄に出す)
+//   ガールズと並びが全員単騎のレースは出せない(理由を出す)。予想1位が単騎なら、予想順位がいちばん上の選手がいる2人以上のラインで計算
+//   Ⓐは「決着しにくい」レースのほうが成績が良かった(2025-01〜2026-10 しにくい128%・ふつう96%・しやすい105%)ので、記録を取って確かめる
+let ANA_KP = null;   // いま開いているレースの決着しやすさ { p, a, b, single, mk } か { why }(買い目の Ⓐ の欄にも出す)
 function kessokuOf(p, r, tName, row) {
   if (typeof KESSOKU === "undefined" || !p || !r || !Array.isArray(p.entries)) return null;
-  const ranked = (r.scores || []).map((s) => s.car), lines = (p.lines || []).filter((l) => Array.isArray(l) && l.length);
-  const hon = lines.find((l) => l.includes(ranked[0]));
-  if (!hon || hon.length < 2) return null;
-  let v = null;
-  if (row && typeof row.kp === "number" && JSON.stringify(row.lines || []) === JSON.stringify(p.lines || [])) v = row.kp;
-  else {
-    try {
-      const cm = row && row.cm && typeof HOTCONF !== "undefined" ? HOTCONF.parse(row.cm) : typeof HOTCONF !== "undefined" ? HOTCONF.marksFromText($("src").value || "").cm : {};
-      v = KESSOKU.prob(KESSOKU.features({ n: p.entries.length, lines, ranked, riders: KESSOKU.ridersOf(p.entries), cm, grade: p.grade,
-        bank: T[tName] || T[p.place] || null, vp: typeof HOTLOC !== "undefined" ? HOTLOC.VP[tName || p.place] : null }));
-    } catch (e) { v = null; }
-  }
-  return typeof v === "number" ? { p: v, a: hon[0], b: hon[1] } : null;
+  let cm = {};
+  try { cm = row && row.cm && typeof HOTCONF !== "undefined" ? HOTCONF.parse(row.cm) : typeof HOTCONF !== "undefined" ? HOTCONF.marksFromText($("src").value || "").cm : {}; } catch (e) { cm = {}; }
+  const o = { n: p.entries.length, lines: (p.lines || []).filter((l) => Array.isArray(l) && l.length), ranked: (r.scores || []).map((s) => s.car),
+    riders: KESSOKU.ridersOf(p.entries), cm, grade: p.grade, bank: T[tName] || T[p.place] || null, vp: typeof HOTLOC !== "undefined" ? HOTLOC.VP[tName || p.place] : null };
+  const why = KESSOKU.reason(o);
+  if (why) return { why };
+  const f = KESSOKU.features(o);
+  const v = row && typeof row.kp === "number" && JSON.stringify(row.lines || []) === JSON.stringify(p.lines || []) ? row.kp : KESSOKU.prob(f);
+  return typeof v === "number" ? { p: v, a: f._a, b: f._b, single: f.hon_single === 1, mk: f._mk } : null;
 }
 const ksText = (v) => (typeof v === "number" && typeof KESSOKU !== "undefined" ? "決着" + KESSOKU.NAME[KESSOKU.band(v)] + " " + Math.round(v * 100) + "%" : "");
-const ksBadge = (v) => (typeof v === "number" ? '<span class="kb ks" title="決着しやすさ: 本命ラインの先頭・番手で1・2着になる見込み。しにくい 25%未満 / ふつう / しやすい 42%以上(全レースの3分の1ずつ)。表示だけ">' + ksText(v) + "</span>" : "");
+const ksBadge = (v) => (typeof v === "number" ? '<span class="kb ks" title="決着しやすさ: 本命ラインの先頭・番手で1・2着になる見込み。しにくい 24%未満 / ふつう / しやすい 42%以上(全レースの3分の1ずつ)。表示だけ">' + ksText(v) + "</span>" : "");
 // 並び予想がまだ出ていないレース(fetch.js の linesMissing と同じ。2026-12-07〜・hikitsugi §4-75)。
 //   ミッドナイトなどは朝は出走表だけで並び予想が無く、全員が単騎になる。live.yml が30分おきに取り直す。ガールズ(score が無い)は対象外
 const linesMissing = (x) => !!x && x.score != null && (x.noLines === true ||
@@ -2285,8 +2282,9 @@ function render(p, tName) {
   if ($("anaEmpty")) $("anaEmpty").style.display = "none";
   ANA_ROW = PAST_RACE ? null : raceList.find((x) => x.place === p.place && x.raceNo === p.raceNo) || null;   // 期待値 上位5 用(貼り付けたレース・成績から開いた過去のレースは null)
   ANA_KP = kessokuOf(p, r, tName, ANA_ROW);   // 決着しやすさ(§4-76)
-  if (rh && ANA_KP) rh.insertAdjacentHTML("beforeend", '<div class="ks">' + ksBadge(ANA_KP.p) + "<span>本命ラインの先頭・番手（" + ball(ANA_KP.a, "s") + ball(ANA_KP.b, "s") +
-    "）が1・2着に来る見込み（表示だけ）</span></div>");
+  if (rh && ANA_KP) rh.insertAdjacentHTML("beforeend", ANA_KP.why ? '<div class="ks"><span class="kb ks">決着しやすさ –</span><span>出せません（' + esc(ANA_KP.why) + "）</span></div>" :
+    '<div class="ks">' + ksBadge(ANA_KP.p) + "<span>本命ラインの先頭・番手（" + ball(ANA_KP.a, "s") + ball(ANA_KP.b, "s") + "）が1・2着に来る見込み（表示だけ" +
+    (ANA_KP.single ? "。予想1位が単騎なので、予想順位がいちばん上の選手がいるラインで計算" : "") + (ANA_KP.mk ? "" : "。記者の◎が無いので印を使わない式") + "）</span></div>");
   RES_AT = [p.place || "", p.raceNo || ""]; paintRaceRes();   // 結果(着順・払戻金)
   paintEvTop();
   try {
@@ -3224,7 +3222,7 @@ function paintBuy(p, r, b) {
   html += '<div class="buysec' + (aOn ? " on" : "") + '"><div class="buyh"><span class="kb a">Ⓐ</span>AI外しの1番人気' +
     '<small style="font-weight:500;color:var(--muted);font-size:11px">S級・ライン3人の1番人気・AIがそろえていない・4倍以上</small>' + aV + "</div>" + ah +
     '<div class="buynote">確定オッズでさかのぼると 2025年1月〜2026年10月で 1,138R・回収114.7%（締切前の倍率では確かめていない）。</div>' +
-    (ANA_KP ? '<div class="buynote">このレースは' + ksText(ANA_KP.p) + '。Ⓐは決着しにくいレースのほうが成績が良かった（2025年1月〜2026年10月: しにくい135%・ふつう104%・しやすい90%）。記録を取って確かめ中で、買い方は変えていません。</div>' : "") + "</div>";
+    (ANA_KP && typeof ANA_KP.p === "number" ? '<div class="buynote">このレースは' + ksText(ANA_KP.p) + '。Ⓐは決着しにくいレースのほうが成績が良かった（2025年1月〜2026年10月: しにくい128%・ふつう96%・しやすい105%）。記録を取って確かめ中で、買い方は変えていません。</div>' : "") + "</div>";
   // ---- 参考: 1番人気(3連複・2倍以下)が当たる見込み(fav2.js。買い方ではない) ----
   //   今日のレースで、今の倍率(締切まで届く)の1番人気が2倍以下のときだけ出す。過去・貼り付けたレースは全部の組の倍率が無いので出さない
   if (today && typeof FAV2 !== "undefined") {
