@@ -138,6 +138,7 @@ function makeEntry(x, r, d8) {
     front: Array.isArray(x.front) ? x.front : undefined,   // ラインごとの前受け確率(front.js)。2026-09-30 から
     ai: Array.isArray(x.ai) && x.ai.length === 4 ? x.ai : undefined,   // WINTICKET の AI予想の4車(Ⓐ・aifav.js)。2026-11-03 から(それより前は aifill.js が wtai から)
     cm: typeof x.cm === "string" && x.cm ? x.cm : undefined,   // 出走表の予想印 "◎3○5▲1…"(hotconf.js・🔥9車の朝の自信度)。2026-11-24 から
+    kp: typeof x.kp === "number" ? x.kp : undefined,   // 決着しやすさ(kessoku.js・本命ラインの先頭・番手で1・2着の見込み)。2026-12-09 から。Ⓐとの関係を後で確かめる(§4-76)
     // [🔥の買い目, 本命ラインが切れる確率, 先頭のB率1位](fetch.js の plan.brk / plan.b1)。🔥9車は17%未満なら見送り(hikitsugi §4-26)・
     // B率1位とそれ以外で金額を分けられる(§4-32)。確率は 2026-10-13・B率1位は 2026-10-14 から(無ければ null)
     brk: x.plan && x.plan.ticket && (typeof x.plan.brk === "number" || typeof x.plan.b1 === "boolean")
