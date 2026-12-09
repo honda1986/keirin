@@ -209,7 +209,7 @@ function buildEntry(text, item) {
   // 予想印はページ全体のテキストから読む(短くした raw には1番車の印が入らない)。印が無いページ(WINTICKET・印がまだ)は付けない
   const mk = HOTCONF.marksFromText(text), cm = HOTCONF.toStr(mk.cm);
   MARK_COUNT.races++; if (/◎/.test(cm)) MARK_COUNT.withHon++; if (mk.inferred) MARK_COUNT.inferred++;
-  // 決着しやすさ(kessoku.js・§4-76): 本命ラインの先頭・番手で1・2着になる見込み。7車・9車で記者の印があるレースだけ。表示と記録だけ(買い方は変えない)
+  // 決着しやすさ(kessoku.js・§4-76): 本命ラインの先頭・番手で1・2着になる見込み。ガールズと並びが全員単騎のレースは出ない。表示と記録だけ(買い方は変えない)
   let kp = null;
   try {
     kp = KESSOKU.prob(KESSOKU.features({ n: p.entries.length, lines: p.lines || [], ranked: (r.scores || []).map((s) => s.car), riders: KESSOKU.ridersOf(p.entries),
