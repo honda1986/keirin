@@ -426,6 +426,23 @@
   .tk-sc .pc { display: inline-block; min-width: 2.8em; font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; }
   /* ④ 筋書きの図(隊列: 周回中 → 最終バック → ゴール。左が前。2026-10-15) */
   .tkd { background: var(--panel2); border-radius: 10px; padding: 8px 10px 9px; margin-top: 8px; }
+  /* 展開を選んでシミュレーション(2026-12-10〜) */
+  .simsel { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 10px; }
+  .simsel .lb { flex: 0 0 100%; font-size: 11px; color: var(--muted); font-weight: 700; letter-spacing: .04em; }
+  .simsel button { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  .simsel button small { color: var(--dim); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .simsel button.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+  .simsum { background: var(--panel2); border-radius: 10px; padding: 8px 10px; margin: 2px 0 10px; font-size: 13px; line-height: 1.7; }
+  .simsum b { color: var(--gold); font-size: 16px; font-variant-numeric: tabular-nums; }
+  .simt { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .simt .t { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .simt .ev { color: var(--dim); font-size: 11px; }
+  .simt .ev.hi { color: var(--green); font-weight: 700; }
+  .simtbl { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .simtbl th, .simtbl td { padding: 4px 5px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .simtbl th { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+  .simtbl th:first-child, .simtbl td:first-child { text-align: left; }
+  .simtbl td small { color: var(--dim); font-size: 10px; }
   .tkd .hd { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--muted); }
   .tkd .hd b { font-size: 17px; color: var(--gold); font-variant-numeric: tabular-nums; }
   .tkd .rw { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
@@ -600,6 +617,7 @@
   <section class="card hl hidden" id="tenkaiCard" data-tab="ana"><h2>展開予想</h2><div id="tkBox"></div>
     <details class="more" id="tkOld"><summary>参考: 前の展開コメント（評価値）</summary><p class="tenkai" id="tenkai"></p></details>
 </section>
+  <section class="card hidden" id="simCard" data-tab="ana"><h2>展開を選んでシミュレーション</h2><div id="simBox"></div></section>
   <section class="card hidden" id="markCard" data-tab="ana"><h2>予想印（1着→2着→3着の順に予想）</h2><div id="tkMarks"></div>
     <details class="more" id="mkOld"><summary>参考: 前の予想印（評価値の順）</summary><div id="markBox" style="margin-top:6px"></div></details></section>
   <section class="card hidden" id="evTopCard" data-tab="ana"><h2>期待値 上位5（3連複・モデルD）</h2><div id="evTopBox"></div></section>
@@ -659,7 +677,7 @@
 <script src="kessoku.js?v=20261209"></script>
 <script src="fav2.js?v=20261123"></script>
 <script src="front.js"></script>
-<script src="tenkai.js"></script>
+<script src="tenkai.js?v=20261210"></script>
 <script>
 const T = {
   "函館": [400, 51.3, 30.61, 0, 9.8, 16.2, 25.4, 26.2, 48.3, 40.9, 52.8, 26.3, 53.9, 39.1, 9.4, 4.2, 13006, "カント緩め直線短め。海陸風あり。捲りやや不発"],
@@ -1685,7 +1703,7 @@ $("paste").addEventListener("click", async () => {
 $("clear").addEventListener("click", () => {
   $("src").value = "";
   $("track").value = "";
-  ["bankCard","parseCard","scoreCard","tenkaiCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => { const el = $(i); if (el) el.classList.add("hidden"); });
+  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => { const el = $(i); if (el) el.classList.add("hidden"); });
   $("err").classList.add("hidden");
   lastParsed = null;
   $("src").focus();
@@ -2227,7 +2245,7 @@ function strToLines(str, cars) {
 
 $("run").addEventListener("click", () => {
   $("err").classList.add("hidden");
-  ["bankCard","parseCard","scoreCard","tenkaiCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => $(i).classList.add("hidden"));
+  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => $(i).classList.add("hidden"));
   let p, tName;
   try {
     p = parseCard($("src").value, TRACK_NAMES);
@@ -2337,7 +2355,7 @@ function render(p, tName) {
   paintBuy(p, r, b);   // 買い目(いまの買い方: 🔥・Ⓓ。2026-10-15 に作り直し・hikitsugi §4-35)
 }
 // ---- レースのページの目次(上の帯の2行目。出ているカードだけ。2026-11-24 の見直し・hikitsugi §4-71) ----
-const JUMPS = [["betCard", "買い目"], ["tenkaiCard", "展開"], ["markCard", "予想印"], ["evTopCard", "期待値"], ["frontCard", "前受け"], ["parseCard", "並び・選手"], ["dataFold", "データ"]];
+const JUMPS = [["betCard", "買い目"], ["tenkaiCard", "展開"], ["simCard", "シミュ"], ["markCard", "予想印"], ["evTopCard", "期待値"], ["frontCard", "前受け"], ["parseCard", "並び・選手"], ["dataFold", "データ"]];
 function paintJumpNav() {
   const nav = $("jumpNav"); if (!nav) return;
   const on = JUMPS.filter(([id]) => $(id) && !$(id).classList.contains("hidden"));
@@ -2848,9 +2866,74 @@ function tkPoints(p, res, b) {
     out.map(([m, t]) => '<div class="tk-sc"><span style="margin-right:4px">' + m + "</span>" + t + "</div>").join("") +
     '<p class="note" style="font-size:10px">✅ = 2022〜26年の約11万レースで当てはまった傾向（数字はその実績）。❌ = よく言われるが当てはまらなかったもの。これらは展開予想のモデルがすでに学習しているので、上の確率にも入っています。</p></div></div>';
 }
+// ---- 展開を選んでシミュレーション(tenkai.js の given・2026-12-10〜・hikitsugi §4-78) ----
+//   前受け(スタートで前を取るライン)と主導権(最終バックで先頭のライン)を選ぶと、その展開になったと決め打ちしたときの着順の見込みを出す。
+//   展開予想と同じモデル(並び・評価順位・競走得点・脚質・決まり手・S/B・3連対率・年齢・バンク・級から学習)。倍率は混ぜない
+let TKSIM = null;   // { inp, s, b, snap, n, names, base }
+function simPick(kind, i) { if (!TKSIM) return; TKSIM[kind] = i; paintSim(); }
+function paintSim() {
+  const box = $("simBox"); if (!box || !TKSIM || typeof TENKAI === "undefined") return;
+  let g = null; try { g = TENKAI.given(TKSIM.inp, TKSIM.s, TKSIM.b); } catch (e) { g = null; }
+  if (!g) { box.innerHTML = '<p class="note">この展開では計算できません。</p>'; return; }
+  const L = g.lines, base = TKSIM.base || g;
+  const pc = (v) => (v >= 0.1 || v === 0 ? Math.round(v * 100) : (v * 100).toFixed(1)) + "%";
+  const lgx = (i) => '<span class="tk-g">' + L[i].map((c) => ball(c, "s")).join("") + "</span>";
+  const btn = (kind, i, inner) => '<button type="button" class="' + (TKSIM[kind] === i ? "on" : "") + '" onclick="simPick(\'' + kind + "'," + (i == null ? "null" : i) + ')">' + inner + "</button>";
+  const pB = TKSIM.s != null ? g.pB[TKSIM.s] : g.lead;
+  const sel = (kind, title, probs) => '<div class="simsel"><span class="lb">' + title + "</span>" + btn(kind, null, "おまかせ") +
+    L.map((_, i) => btn(kind, i, lgx(i) + "<small>" + pc(probs[i]) + "</small>")).join("") + "</div>";
+  // 選んだ展開のひとこと
+  let what;
+  if (TKSIM.s == null && TKSIM.b == null) what = "おまかせ = モデルの見込みで全部の展開を重ねたもの（展開予想と同じ）。上で選ぶと、その展開に決め打ちして出し直します。";
+  else {
+    const sTxt = TKSIM.s != null ? lgx(TKSIM.s) + " が前受け" : "前受けはおまかせ";
+    const bTxt = TKSIM.b == null ? "主導権はおまかせ" : TKSIM.s === TKSIM.b ? lgx(TKSIM.b) + " が<b style=\"font-size:13px\">突っ張り先行</b>" : lgx(TKSIM.b) + " が" + (TKSIM.s != null ? "押さえて" : "") + "主導権（最終バック先頭）";
+    what = sTxt + " → " + bTxt + "<br>この展開になる見込み（モデル）: <b>" + pc(g.pSel) + "</b>";
+  }
+  // 1着の見込み(おまかせとの比べ)
+  const cars = Object.keys(g.place).map(Number);
+  const in3 = (pl) => pl[0] + pl[1] + pl[2];
+  const byWin = cars.slice().sort((x, y) => g.place[y][0] - g.place[x][0]);
+  const bars = byWin.slice(0, 5).map((c) => '<div class="frow"><span class="g">' + ball(c, "s") + '</span><span class="bar"><i style="width:' + Math.round(g.place[c][0] * 100) + '%"></i></span><span class="pc">' + pc(g.place[c][0]) + "</span>" +
+    '<span class="tg">' + (TKSIM.s == null && TKSIM.b == null ? "" : "おまかせ " + pc(base.place[c][0])) + "</span></div>").join("");
+  // 買い目の見込み(3連単・3連複・2車単・2車複)。3連複は締切前の倍率があれば期待値も(この展開に決め打ちしたとき)
+  const ex = {}; for (const [a, b2, , p] of g.tri) ex[a + "-" + b2] = (ex[a + "-" + b2] || 0) + p;
+  const qn = {}; for (const [k, v] of Object.entries(ex)) { const [a, b2] = k.split("-").map(Number); const kk = Math.min(a, b2) + "=" + Math.max(a, b2); qn[kk] = (qn[kk] || 0) + v; }
+  const ex5 = Object.entries(ex).sort((x, y) => y[1] - x[1]).slice(0, 3), qn5 = Object.entries(qn).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  let oddsOf = null;
+  if (TKSIM.snap && TKSIM.snap.o) {
+    const cs = []; for (let a = 1; a <= TKSIM.n; a++) for (let b2 = a + 1; b2 <= TKSIM.n; b2++) for (let c = b2 + 1; c <= TKSIM.n; c++) cs.push(a + "=" + b2 + "=" + c);
+    if (TKSIM.snap.o.length === cs.length) { const m = {}; cs.forEach((k, i) => { m[k] = TKSIM.snap.o[i]; }); oddsOf = (k) => { const v = m[k]; return v > 0 && v < 9999 ? v : null; }; }
+  }
+  const tan = g.tri.slice(0, 5).map((t) => '<span class="t">' + t.slice(0, 3).map((c) => ball(c, "s")).join('<span class="eq">-</span>') + " " + pc(t[3]) + "</span>").join("");
+  const fuku = g.fuku.slice(0, 5).map(([k, v]) => { const o = oddsOf ? oddsOf(k) : null, ev = o ? v * o : null;
+    return '<span class="t">' + ticketBalls(k, "s") + " " + pc(v) + (o ? ' <span class="ev' + (ev >= 1 ? " hi" : "") + '">' + o + "倍・期待値" + ev.toFixed(2) + "</span>" : "") + "</span>"; }).join("");
+  const nis = ex5.map(([k, v]) => '<span class="t">' + k.split("-").map((c) => ball(+c, "s")).join('<span class="eq">-</span>') + " " + pc(v) + "</span>").join("");
+  const nif = qn5.map(([k, v]) => '<span class="t">' + ticketBalls(k, "s") + " " + pc(v) + "</span>").join("");
+  // 全員の着順の見込み
+  const rows = cars.slice().sort((x, y) => in3(g.place[y]) - in3(g.place[x])).map((c) => { const pl = g.place[c], b0 = base.place[c];
+    return "<tr><td>" + ball(c, "s") + " " + esc(TKSIM.names[c] || "") + "</td><td>" + pc(pl[0]) + "</td><td>" + pc(pl[0] + pl[1]) + "</td><td>" + pc(in3(pl)) +
+      (TKSIM.s == null && TKSIM.b == null ? "" : " <small>(" + pc(in3(b0)) + ")</small>") + "</td></tr>"; }).join("");
+  const km = g.kimari || {};
+  box.innerHTML =
+    sel("s", "① 前受け（スタートで前を取るライン）・数字はモデルの見込み", g.pS) +
+    sel("b", "② 主導権（最終バックを先頭で通るライン）・数字は" + (TKSIM.s != null ? "その前受けのときの" : "") + "見込み", pB) +
+    '<div class="simsum">' + what + "</div>" +
+    '<div class="tk-step"><span class="no">1</span><div><h3>1着の見込み' + (TKSIM.s == null && TKSIM.b == null ? "" : "（右はおまかせのとき）") + "</h3>" + bars +
+      '<p style="font-size:12px;margin-top:4px">決まり手: 逃げ ' + pc(km.nige || 0) + "・捲り " + pc(km.makuri || 0) + "・差し " + pc(km.sashi || 0) + "</p></div></div>" +
+    '<div class="tk-step"><span class="no">2</span><div><h3>買い目の見込み</h3>' +
+      '<div class="note" style="font-size:11px">3連単</div><div class="simt">' + tan + "</div>" +
+      '<div class="note" style="font-size:11px">3連複' + (oddsOf ? "（" + (TKSIM.snap.upd ? TKSIM.snap.upd + "現在" : "締切前") + "の倍率・期待値 = この見込み×倍率）" : "") + '</div><div class="simt">' + fuku + "</div>" +
+      '<div class="note" style="font-size:11px">2車単</div><div class="simt">' + nis + "</div>" +
+      '<div class="note" style="font-size:11px">2車複</div><div class="simt">' + nif + "</div></div></div>" +
+    '<div class="tk-step"><span class="no">3</span><div><h3>全員の着順の見込み' + (TKSIM.s == null && TKSIM.b == null ? "" : "（3着以内の( )はおまかせのとき）") + "</h3>" +
+      '<table class="simtbl"><thead><tr><th>選手</th><th>1着</th><th>2着以内</th><th>3着以内</th></tr></thead><tbody>' + rows + "</tbody></table></div></div>" +
+    '<p class="note" style="font-size:10px;color:var(--dim)">選んだ展開になったと決め打ちしたときの見込みです。展開予想と同じモデル（2022〜26年の約11万レースで学習。材料は並び・採点表の評価順位・競走得点・脚質・決まり手・S/B・3連対率・年齢・バンク・級）。' +
+    "展開は1着を通して効き、2着・3着は1着が決まったあとのモデルで出しています。倍率は混ぜていません。期待値はその展開になると決め打ちしたときの値で、展開の見込みが低いほど実際の期待値はずっと下がります。</p>";
+}
 async function paintTenkai(p, r, b) {
   const seq = ++TK_SEQ, box = $("tkBox"), mk = $("tkMarks");
-  const fallback = (msg) => { box.innerHTML = '<p class="note">' + msg + "</p>"; mk.innerHTML = ""; $("tkOld").open = true; $("mkOld").open = true; };
+  const fallback = (msg) => { box.innerHTML = '<p class="note">' + msg + "</p>"; mk.innerHTML = ""; $("tkOld").open = true; $("mkOld").open = true; $("simCard").classList.add("hidden"); };
   box.innerHTML = '<p class="note">展開を計算しています…</p>'; mk.innerHTML = "";
   if (!(await TENKAI_READY)) return fallback("展開予想のモデルを読み込めませんでした。下の参考(評価値)を見てください。");
   if (seq !== TK_SEQ) return;
@@ -2921,6 +3004,12 @@ async function paintTenkai(p, r, b) {
     tkPoints(p, res, b) + "</details>" +
     '<p class="note" style="font-size:10px;color:var(--dim)">2022〜2026年の約11万レースの「スタートを取った選手」「最終バック先頭」「着順」から学習（' + esc(TENKAI.model.version || "") + "）。2025〜26年で試すと、評価値の順より3連単の的中が約2.7倍・3連複が約1.7倍。ただし倍率と組み合わせても儲けは増えないので、🔥・モデルDの買い方には使っていません。</p>";
   $("frontCard").classList.add("hidden");   // ①と同じ内容(前受け)なので畳む
+  // 展開を選んでシミュレーション(§4-78)。選んだ展開はレースを開き直すと「おまかせ」に戻る
+  try {
+    TKSIM = { inp: tenkaiInput(p, r, b), s: null, b: null, snap: snap && Array.isArray(snap.o) ? snap : null, n: p.entries.length, names: Object.fromEntries(p.entries.map((e) => [e.car, e.name || ""])) };
+    TKSIM.base = TENKAI.given(TKSIM.inp, null, null);
+    paintSim(); $("simCard").classList.remove("hidden");
+  } catch (e) { $("simCard").classList.add("hidden"); }
   // 予想印
   const why = { "◎": "1着の予想", "○": "◎が1着のときの2着", "▲": "◎○のあとの3着", "△": "3着以内の確率が次に高い", "×": "3着以内の確率が次に高い" };
   const tan = rs.tri.slice(0, 5).map((t) => '<span class="t">' + t.slice(0, 3).map((c) => ball(c, "s")).join('<span class="eq">-</span>') + " " + (t[3] * 100).toFixed(1) + "%</span>").join("");
@@ -3882,7 +3971,7 @@ async function openPastRaceAt(d8, key, x, raw0, res0) {
   if (RACE_DAY && d8 === RACE_DAY.replace(/-/g, "") && raceList.some((y) => y.key === key)) { PAST_RACE = null; loadRace(key); return; }
   const ki = key.lastIndexOf("_"), place = key.slice(0, ki), raceNo = key.slice(ki + 1);
   enterRace(); setRaceBar(place + " " + raceNo);
-  ["bankCard","parseCard","scoreCard","tenkaiCard","markCard","betCard","evTopCard","frontCard","dataFold","raceRes"].forEach((id) => { if ($(id)) $(id).classList.add("hidden"); });
+  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","frontCard","dataFold","raceRes"].forEach((id) => { if ($(id)) $(id).classList.add("hidden"); });
   const rh = $("raceHead");
   if (rh) { rh.innerHTML = '<div class="t">' + esc(place + " " + raceNo) + '</div><div class="m">' + d8Label(d8) + " ・ 出走表を読み込んでいます…</div>"; rh.classList.remove("hidden"); }
   if ($("anaEmpty")) $("anaEmpty").style.display = "none";

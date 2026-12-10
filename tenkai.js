@@ -6,6 +6,7 @@
 //   ③ 1着 | 前受け・主導権  モデル W                       … ①②の全部の筋書きを確率で重ねて 1着率
 //   ④ 2着 | 1着  モデル S2 / 3着 | 1・2着  モデル S3        … 1着→2着→3着 の順に予想(3連単の確率)
 //   ⑥ ラインで前について行けない(離れる)確率  モデル D        … 表示だけ(予想に足しても当たりは変わらなかった)
+//   given(race, 前受け, 主導権): 展開を選んで(決め打ちして)③④を出し直す(アプリの「展開を選んでシミュレーション」・2026-12-10〜)
 //
 // ★学習・木は analysis/tenkai(Python・sklearn の HistGradientBoosting)。木は tenkai-model.json。
 //   特徴の作り方は analysis/tenkai/tkcore.py と同じ。node tenkaicheck.js で Python と突き合わせる
@@ -111,13 +112,10 @@
     return out;
   }
 
-  function predict(race) {
-    if (!MODEL) throw new Error("tenkai-model.json が読み込まれていません");
-    const { lines, riders } = features(race);
-    const nl = lines.length, prune = MODEL.prune || 0.003;
-    // ① 前受け
+  // ① 前受け・② 主導権|前受け
+  function startLead(lines) {
+    const nl = lines.length;
     let pS = lines.map((o) => P("A", o)); const sS = pS.reduce((a, b) => a + b, 0); pS = pS.map((v) => v / sS);
-    // ② 主導権 | 前受け
     const pB = [];   // pB[s][b]
     for (let s = 0; s < nl; s++) {
       const S = lines[s];
@@ -125,10 +123,10 @@
       const t = row.reduce((a, b) => a + b, 0); pB.push(row.map((v) => v / t));
     }
     const lead = lines.map((_, b) => pS.reduce((a, ps, s) => a + ps * pB[s][b], 0));   // 主導権を取る確率(全部の筋書き)
-    // ③ 筋書きごとの 1着 → 重ねる
-    let sc = [];
-    for (let s = 0; s < nl; s++) for (let b = 0; b < nl; b++) { const p = pS[s] * pB[s][b]; if (p >= prune) sc.push({ s, b, p }); }
-    const tot = sc.reduce((a, x) => a + x.p, 0); sc.forEach((x) => { x.p /= tot; });
+    return { pS, pB, lead };
+  }
+  // ③ 筋書き(s = 前受け, b = 主導権)ごとの 1着 → 確率 x.p で重ねる(x.p は合計1にしてから渡す)
+  function winMix(lines, riders, sc) {
     const pw = {}; riders.forEach((r) => { pw[r.car] = 0; });
     for (const x of sc) {
       const B = lines[x.b], S = lines[x.s];
@@ -138,8 +136,10 @@
       x.win = {}; riders.forEach((r, i) => { x.win[r.car] = w[i] / t; pw[r.car] += x.p * w[i] / t; });
     }
     sc.sort((a, b) => b.p - a.p);
-    const kimari = kimariOf(sc, riders);
-    // ④ 2着 | 1着、3着 | 1・2着
+    return pw;
+  }
+  // ④ 2着 | 1着、3着 | 1・2着 → 3連単・3連複・着順ごとの確率
+  function orders(riders, pw) {
     const rel1 = (j, i, sfx) => ({ ["role" + sfx]: i.role, ["lsize" + sfx]: i.lsize, ["z" + sfx]: i.z, ["kyaku" + sfx]: i.kyaku,
       ["same" + sfx]: j.li === i.li ? 1 : 0, ["behind" + sfx]: j.li === i.li && j.k === i.k + 1 ? 1 : 0, ["ahead" + sfx]: j.li === i.li && j.k === i.k - 1 ? 1 : 0, ["dz" + sfx]: j.z - i.z });
     const tri = [];
@@ -159,10 +159,46 @@
     const fuku = Object.entries(fukuM).sort((a, b) => b[1] - a[1]);
     const place = {}; riders.forEach((r) => { place[r.car] = [0, 0, 0]; });
     for (const [a, b, c, p] of tri) { place[a][0] += p; place[b][1] += p; place[c][2] += p; }
+    return { tri, fuku, place };
+  }
+
+  function predict(race) {
+    if (!MODEL) throw new Error("tenkai-model.json が読み込まれていません");
+    const { lines, riders } = features(race);
+    const nl = lines.length, prune = MODEL.prune || 0.003;
+    const { pS, pB, lead } = startLead(lines);
+    let sc = [];
+    for (let s = 0; s < nl; s++) for (let b = 0; b < nl; b++) { const p = pS[s] * pB[s][b]; if (p >= prune) sc.push({ s, b, p }); }
+    const tot = sc.reduce((a, x) => a + x.p, 0); sc.forEach((x) => { x.p /= tot; });
+    const pw = winMix(lines, riders, sc);
+    const kimari = kimariOf(sc, riders);
+    const { tri, fuku, place } = orders(riders, pw);
     const det = detach(race);
     // ラインの上から3人が切れずに続く確率(番手・3番手が離れない)
     const keep3 = race.lines.map((x) => x.slice(1, 3).reduce((a, c) => a * (1 - (det[c] || 0)), 1));
     return { det, keep3, lines: race.lines, lineInfo: lines.map((o) => ({ size: o.size, style: STYLE_NAME[o.style] })), pS, pB, lead, scenarios: sc, pw, place, tri, fuku, kimari,
+      riders: riders.map((r) => ({ car: r.car, li: r.li, k: r.k, role: r.role })) };
+  }
+
+  // 展開を選んだシミュレーション(2026-12-10〜・hikitsugi §4-78): 前受け sSel・主導権 bSel(ラインの番号。null = おまかせ)を決め打ちしたときの着順。
+  //   その展開の筋書きだけで 1着を重ね(③)、2着・3着は 1着からのモデル(④)。pSel = モデルが見るその展開の見込み(選ばなければ1)
+  //   両方 null なら predict と同じ(小さい筋書きを捨てるところまで同じ)。選んだときは見込みが小さい筋書きも捨てない
+  function given(race, sSel, bSel) {
+    if (!MODEL) throw new Error("tenkai-model.json が読み込まれていません");
+    const { lines, riders } = features(race);
+    const nl = lines.length, prune = MODEL.prune || 0.003, any = sSel == null && bSel == null;
+    const { pS, pB, lead } = startLead(lines);
+    let sc = [];
+    for (let s = 0; s < nl; s++) for (let b = 0; b < nl; b++) {
+      if ((sSel != null && s !== sSel) || (bSel != null && b !== bSel)) continue;
+      const p = pS[s] * pB[s][b]; if (!any || p >= prune) sc.push({ s, b, p });
+    }
+    const pSel = any ? 1 : sc.reduce((a, x) => a + x.p, 0);
+    const tot = sc.reduce((a, x) => a + x.p, 0); if (!(tot > 0)) return null;
+    sc.forEach((x) => { x.p /= tot; });
+    const pw = winMix(lines, riders, sc);
+    const { tri, fuku, place } = orders(riders, pw);
+    return { pSel, pS, pB, lead, lines: race.lines, scenarios: sc, pw, tri, fuku, place, kimari: kimariOf(sc, riders),
       riders: riders.map((r) => ({ car: r.car, li: r.li, k: r.k, role: r.role })) };
   }
 
@@ -226,7 +262,7 @@
     return [["◎", a], ["○", b], ["▲", c], ["△", rest[0]], ["×", rest[1]]].filter((x) => x[1] != null).map(([m, car]) => ({ mark: m, car, win: res.place[car][0], top3: in3(car) }));
   }
 
-  const api = { load, predict, detach, marks, withOdds, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
+  const api = { load, predict, given, detach, marks, withOdds, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TENKAI = api;
 })(typeof self !== "undefined" ? self : this);
