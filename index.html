@@ -443,6 +443,18 @@
   .simtbl th { font-size: 10.5px; color: var(--muted); font-weight: 700; }
   .simtbl th:first-child, .simtbl td:first-child { text-align: left; }
   .simtbl td small { color: var(--dim); font-size: 10px; }
+  .simroi { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .simroi th, .simroi td { padding: 4px 3px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+  .simroi th { font-size: 10px; color: var(--muted); font-weight: 700; line-height: 1.3; vertical-align: bottom; }
+  .simroi th:first-child, .simroi td:first-child { text-align: left; }
+  .simroi td small { display: block; color: var(--dim); font-size: 9.5px; font-weight: 400; }
+  .simroi td.up { color: var(--green); font-weight: 700; }
+  .simroi td.lo, .simroi td.lo small { color: var(--dim); opacity: .75; }
+  .simroi tr.on td { background: var(--panel2); }
+  .simroi tr.on td:first-child { box-shadow: inset 3px 0 0 var(--gold); font-weight: 700; }
+  .simroi tr.tot td { border-top: 2px solid var(--line); color: var(--muted); }
+  .simroitxt { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; line-height: 1.7; }
+  .simroitxt b { color: var(--gold); font-size: 13px; }
   .tkd .hd { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--muted); }
   .tkd .hd b { font-size: 17px; color: var(--gold); font-variant-numeric: tabular-nums; }
   .tkd .rw { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
@@ -2871,6 +2883,58 @@ function tkPoints(p, res, b) {
 //   展開予想と同じモデル(並び・評価順位・競走得点・脚質・決まり手・S/B・3連対率・年齢・バンク・級から学習)。倍率は混ぜない
 let TKSIM = null;   // { inp, s, b, snap, n, names, base }
 function simPick(kind, i) { if (!TKSIM) return; TKSIM[kind] = i; paintSim(); }
+// 展開ごとの過去の回収率(2026-12-10〜・hikitsugi §4-79)。行 = 実際に主導権(最終バック先頭)を取ったラインの役割 × 突っ張り(前受けのまま主導権)か押さえ・叩きか(単騎は1行)
+//   本命ライン = 評価1位の選手のライン(単騎なら評価のいちばん良い選手のいる2人以上のライン)・対抗ライン = ほかの2人以上のラインで評価のいちばん良いライン
+//   cls: "9"(8・9車)・"7"・"56"(5・6車)。rows[型] = [起きた%, 本当にその展開になったときシミュの3連複1番手の回収%, 毎回その展開に決め打ちして1番手を買った回収%,
+//     🔥回収%, 🔥点, Ⓓ回収%, Ⓓ点, Ⓐ回収%, Ⓐ点]。all = [100, 展開を全部当てたとき, おまかせ(展開予想)の1番手, 🔥・Ⓓ・Ⓐ全体]
+//   起きた%・シミュの1番手は 2022-01〜2026-09(レース結果の S と B)、🔥・Ⓓ・Ⓐは 2025-01〜2026-09(成績タブと同じ数え方)。作り直しは年に1回くらいでよい(分析は scratch)
+const TK_ROI = {"from":"2022年1月〜2026年9月","mfrom":"2025年1月〜2026年9月","cls":{"9":{"races":9177,"rows":{"honT":[23.3,135.1,89.3,149,44,73,90,133,121],"honO":[21.3,128.7,89.6,228,47,145,112,130,113],"taiT":[9.2,108.4,90.2,101,21,184,62,175,54],"taiO":[19.6,89.3,88.3,69,55,158,128,78,97],"othT":[6.2,84.4,89.9,178,17,146,48,135,35],"othO":[19.2,70.9,90.2,100,51,114,146,79,107],"tan":[1.2,58.1,88.9,0,1,0,5,0,3],"all":[100,105.9,88.2,133,236,132,591,115,530]}},"7":{"races":85721,"rows":{"honT":[38.9,110.5,80.8,165,98,62,173,148,143],"honO":[17.8,87.3,80.5,114,32,81,91,128,66],"taiT":[10.4,97.6,79.8,99,32,181,85,110,92],"taiO":[20.3,70.4,79.4,108,70,132,149,93,99],"othT":[2.9,79.0,79.2,0,3,181,34,128,15],"othO":[7.9,67.2,79.7,107,19,249,70,63,41],"tan":[1.9,51.7,81.0,0,2,37,16,100,7],"all":[100,91.5,81.5,127,256,125,618,117,463]}},"56":{"races":8599,"rows":{"honT":[44.9,105.4,77.5,null,null,null,null,null,null],"honO":[17.6,74.4,77.8,null,null,null,null,null,null],"taiT":[11.1,96.5,80.8,null,null,null,null,null,null],"taiO":[19.8,69.1,79.2,null,null,null,null,null,null],"othT":[0.9,73.2,81.0,null,null,null,null,null,null],"othO":[2.2,65.7,87.0,null,null,null,null,null,null],"tan":[3.5,53.0,75.6,null,null,null,null,null,null],"all":[100,88.8,79.3,null,null,null,null,null,null]}}}};
+const TK_ROW = [["honT", "本命ライン", "突っ張り"], ["honO", "本命ライン", "押さえ・叩き"], ["taiT", "対抗ライン", "突っ張り"], ["taiO", "対抗ライン", "押さえ・叩き"],
+  ["othT", "ほかのライン", "突っ張り"], ["othO", "ほかのライン", "押さえ・叩き"], ["tan", "単騎", ""]];
+function simRoles(inp) {
+  const L = inp.lines || [], rk = (c) => (inp.R[c] && +inp.R[c][8]) || 9, best = (x) => Math.min(...x.map(rk));
+  if (!Object.keys(inp.R).some((c) => rk(c) === 1)) return null;   // 評価順位が無い
+  const multi = L.map((x, i) => (x.length >= 2 ? i : -1)).filter((i) => i >= 0).sort((a, b) => best(L[a]) - best(L[b]));
+  if (!multi.length) return null;   // 全員単騎
+  const top = Object.keys(inp.R).map(Number).sort((a, b) => rk(a) - rk(b))[0];
+  let hon = L.findIndex((x) => x.includes(top)); if (hon < 0 || L[hon].length < 2) hon = multi[0];
+  const tai = multi.find((i) => i !== hon);
+  return { hon, tai, role: L.map((x, i) => (i === hon ? "hon" : i === tai ? "tai" : x.length >= 2 ? "oth" : "tan")) };
+}
+// { txt: 選んだ展開のひとこと(simsum に足す), step: 4の表 }
+function simRoi(lgx) {
+  const none = { txt: "", step: "" }, inp = TKSIM.inp;
+  if (typeof TK_ROI === "undefined" || inp.klass === "girls" || TKSIM.n < 5) return none;
+  const rl = simRoles(inp), ck = TKSIM.n >= 8 ? "9" : TKSIM.n === 7 ? "7" : "56", S = TK_ROI.cls[ck];
+  if (!rl || !S) return none;
+  const cn = ck === "9" ? "9車（8車を含む）" : ck === "7" ? "7車" : "5・6車", hot = ck === "9" ? "🔥9車" : ck === "7" ? "🔥7車" : null, mdl = ck !== "56";
+  const keyOf = (s, b) => (rl.role[b] === "tan" ? "tan" : rl.role[b] + (s === b ? "T" : "O"));
+  const on = TKSIM.b == null ? [] : TKSIM.s != null ? [keyOf(TKSIM.s, TKSIM.b)] : rl.role[TKSIM.b] === "tan" ? ["tan"] : [rl.role[TKSIM.b] + "T", rl.role[TKSIM.b] + "O"];
+  const pct = (v) => (v == null ? "—" : Math.round(v) + "%");
+  const cell = (v, n) => (v == null ? "<td>—</td>" : '<td class="' + (n != null && n < 30 ? "lo" : v >= 100 ? "up" : "") + '">' + pct(v) + (n != null ? "<small>" + n + "点</small>" : "") + "</td>");
+  const occ = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + "%";
+  const tr = (k, lab, cls) => { const v = S.rows[k]; if (!v) return "";
+    return '<tr class="' + cls + '"><td>' + lab + "</td><td>" + (k === "all" ? "" : occ(v[0])) + "</td>" + cell(v[1]) + (mdl ? (hot ? cell(v[3], v[4]) : "") + cell(v[5], v[6]) + cell(v[7], v[8]) : "") + "</tr>"; };
+  const rows = TK_ROW.map(([k, a, b]) => tr(k, a + (b ? "<small>" + b + "</small>" : "<small>主導権</small>"), on.includes(k) ? "on" : "")).join("") + tr("all", "全部", "tot");
+  const kimes = TK_ROW.map(([k]) => S.rows[k] && S.rows[k][2]).filter((v) => v != null);
+  let txt = "";
+  if (on.length === 1 && S.rows[on[0]]) {
+    const v = S.rows[on[0]], r = TK_ROW.find((x) => x[0] === on[0]);
+    const ms = !mdl ? [] : [[hot, v[3], v[4]], ["Ⓓ", v[5], v[6]], ["Ⓐ", v[7], v[8]]].filter((x) => x[0] && x[1] != null);
+    const m = ms.length ? "このとき実際に買った組は " + ms.map((x) => x[0] + " " + pct(x[1]) + "（" + x[2] + "点）").join("・") + "。" : "";
+    txt = '<span class="simroitxt">過去の' + cn + "で「" + r[1] + (r[2] ? "が" + r[2] : "が主導権") + "」になったのは <b>" + occ(v[0]) + "</b>。本当にこの展開になったとき、下の3連複の1番手の回収は <b>" + pct(v[1]) + "</b>。" + m +
+      "ただしレース前に毎回この展開に決め打ちして1番手を買うと " + pct(v[2]) + "（展開が外れたレースも含む）。くわしくは下の4。</span>";
+  } else if (on.length === 2) txt = '<span class="simroitxt">主導権だけ選んでいるので、下の4の表は突っ張り・押さえの2行に色を付けています。前受けも選ぶと1行に絞れます。</span>';
+  const step = '<div class="tk-step"><span class="no">4</span><div><h3>展開ごとの過去の回収率（3連複・100円）</h3>' +
+    '<p style="font-size:12px">このレースの本命ライン ' + lgx(rl.hon) + (rl.tai != null ? "・対抗ライン " + lgx(rl.tai) : "・対抗ラインなし") + "（採点表の評価順位から）。" + (on.length ? "" : "上で主導権を選ぶと、その展開の行に色が付きます。") + "</p>" +
+    '<table class="simroi"><thead><tr><th>実際の展開<br>（主導権）</th><th>起きた</th><th>シミュの<br>1番手</th>' + (mdl ? (hot ? "<th>" + hot + "</th>" : "") + "<th>Ⓓ</th><th>Ⓐ</th>" : "") + "</tr></thead><tbody>" + rows + "</tbody></table>" +
+    '<p class="note" style="font-size:10px;margin-top:4px">「起きた」= ' + TK_ROI.from + "の" + cn + " " + S.races.toLocaleString() + "レースで、その展開になった割合。" +
+    "「シミュの1番手」= 本当にその展開になったレースで、その展開を選んだときにここに出る3連複の1番手を買った回収（展開が分かっていればの話。「全部」の行は毎回展開を当てたとき）。" +
+    (mdl ? (hot ? "🔥・" : "") + "Ⓓ・Ⓐ = " + TK_ROI.mfrom + "に実際に買った組（成績タブと同じ数え方・" + cn + "のレースだけ）を、実際の展開で分けた回収。" : "") +
+    "緑 = 100%以上、薄い字 = 30点未満（偶然の差が大きい）。実際の展開 = レース結果の「スタートで前を取った選手」と「最終バック先頭の選手」のライン。" +
+    "<b>レース前にはどの展開になるか分からない</b>ので、展開を決め打ちして毎回1番手を買うと回収は " + (kimes.length ? pct(Math.min(...kimes)) + "〜" + pct(Math.max(...kimes)) : "—") + "（「全部」のおまかせは " + pct(S.rows.all && S.rows.all[2]) + "）。展開モデルはこの期間のレースで作っているので「シミュの1番手」は少し甘めです。</p></div></div>";
+  return { txt, step };
+}
 function paintSim() {
   const box = $("simBox"); if (!box || !TKSIM || typeof TENKAI === "undefined") return;
   let g = null; try { g = TENKAI.given(TKSIM.inp, TKSIM.s, TKSIM.b); } catch (e) { g = null; }
@@ -2890,6 +2954,8 @@ function paintSim() {
     const bTxt = TKSIM.b == null ? "主導権はおまかせ" : TKSIM.s === TKSIM.b ? lgx(TKSIM.b) + " が<b style=\"font-size:13px\">突っ張り先行</b>" : lgx(TKSIM.b) + " が" + (TKSIM.s != null ? "押さえて" : "") + "主導権（最終バック先頭）";
     what = sTxt + " → " + bTxt + "<br>この展開になる見込み（モデル）: <b>" + pc(g.pSel) + "</b>";
   }
+  // 展開ごとの過去の回収率(§4-79)。表が出せないレース(ガールズ・全員単騎・評価順位なし)は出さない
+  let roi = { txt: "", step: "" }; try { roi = simRoi(lgx); } catch (e) { roi = { txt: "", step: "" }; }
   // 1着の見込み(おまかせとの比べ)
   const cars = Object.keys(g.place).map(Number);
   const in3 = (pl) => pl[0] + pl[1] + pl[2];
@@ -2918,7 +2984,7 @@ function paintSim() {
   box.innerHTML =
     sel("s", "① 前受け（スタートで前を取るライン）・数字はモデルの見込み", g.pS) +
     sel("b", "② 主導権（最終バックを先頭で通るライン）・数字は" + (TKSIM.s != null ? "その前受けのときの" : "") + "見込み", pB) +
-    '<div class="simsum">' + what + "</div>" +
+    '<div class="simsum">' + what + roi.txt + "</div>" +
     '<div class="tk-step"><span class="no">1</span><div><h3>1着の見込み' + (TKSIM.s == null && TKSIM.b == null ? "" : "（右はおまかせのとき）") + "</h3>" + bars +
       '<p style="font-size:12px;margin-top:4px">決まり手: 逃げ ' + pc(km.nige || 0) + "・捲り " + pc(km.makuri || 0) + "・差し " + pc(km.sashi || 0) + "</p></div></div>" +
     '<div class="tk-step"><span class="no">2</span><div><h3>買い目の見込み</h3>' +
@@ -2928,6 +2994,7 @@ function paintSim() {
       '<div class="note" style="font-size:11px">2車複</div><div class="simt">' + nif + "</div></div></div>" +
     '<div class="tk-step"><span class="no">3</span><div><h3>全員の着順の見込み' + (TKSIM.s == null && TKSIM.b == null ? "" : "（3着以内の( )はおまかせのとき）") + "</h3>" +
       '<table class="simtbl"><thead><tr><th>選手</th><th>1着</th><th>2着以内</th><th>3着以内</th></tr></thead><tbody>' + rows + "</tbody></table></div></div>" +
+    roi.step +
     '<p class="note" style="font-size:10px;color:var(--dim)">選んだ展開になったと決め打ちしたときの見込みです。展開予想と同じモデル（2022〜26年の約11万レースで学習。材料は並び・採点表の評価順位・競走得点・脚質・決まり手・S/B・3連対率・年齢・バンク・級）。' +
     "展開は1着を通して効き、2着・3着は1着が決まったあとのモデルで出しています。倍率は混ぜていません。期待値はその展開になると決め打ちしたときの値で、展開の見込みが低いほど実際の期待値はずっと下がります。</p>";
 }
