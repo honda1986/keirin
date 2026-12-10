@@ -117,9 +117,10 @@ class TestFakeSite(unittest.TestCase):
 
     def bet_obj(self, place="岐阜", rno=3, ticket="3=4=7", cars=9, close_in=10):
         at = now()
+        # 7車は「地元の番手・3番手のときだけ買う」(2026-11-23〜・loc 2)ので、7車の見本は loc 2 にする
         p = {"date": date_str(at), "races": [{"date": date_str(at), "place": place, "rno": rno, "ticket": ticket,
              "close": (at + timedelta(minutes=close_in)).strftime("%H:%M"), "cars": cars, "needOdds": cars < 8,
-             "verdict": "buy", "ev": 1.2, "odds": 9.0, "snap": {"left": 5, "age": 0.2}}]}
+             "verdict": "buy", "ev": 1.2, "odds": 9.0, "snap": {"left": 5, "age": 0.2}, **({"loc": 2} if cars < 8 else {})}]}
         return selector.select(p, set(), 0, 0, self.cfg, at).bets[0]
 
     def slip(self):
@@ -203,6 +204,22 @@ class TestFakeSite(unittest.TestCase):
             op.bet(self.session, self.bet_obj(), True, lambda s: None, lambda: self.fail("押そうとした"))
         self.assertIn("全R", str(cm.exception))
         self.assertEqual(BOUGHT, [])
+
+    def test_場が多い日は2段目の場も買える(self):
+        # 実物 2026-12-10: 10場の日に場のタブが2段になり、2段目の佐世保が「場の一覧に無い」で買えなかった
+        self.page.evaluate("localStorage.setItem('tworows', '1')")
+        self.login()
+        note = op.bet(self.session, self.bet_obj(place="佐世保", rno=5, ticket="1=5=6", cars=7), True, lambda s: None, lambda: None)
+        self.assertIn("購入済み", note)
+        self.assertEqual(BOUGHT[0]["slip"], [{"venue": "佐世保", "race": 5, "t": "1-5-6", "units": 1}])
+        # 1段目の場もこれまでどおり買え、本当に無い場は見送り(一覧には2段目の場も出る)
+        BOUGHT.clear()
+        op.bet(self.session, self.bet_obj(), True, lambda s: None, lambda: None)
+        self.assertEqual(BOUGHT[0]["slip"], [{"venue": "岐阜", "race": 3, "t": "3-4-7", "units": 1}])
+        with self.assertRaises(op.SkipRace) as cm:
+            op.bet(self.session, self.bet_obj(place="函館"), True, lambda s: None, lambda: None)
+        self.assertIn("佐世保", str(cm.exception))
+        self.assertNotIn("レースまとめ投票", str(cm.exception))
 
     def test_買い目一覧が合わなければ押さない(self):
         self.login()

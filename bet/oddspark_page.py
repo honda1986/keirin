@@ -42,7 +42,8 @@ SEL = {
     "multi_race": "#todayMultiRace",
     "course": "#course",
     "course_li": "#course li",
-    "matome_tab": '#course li[value="00"] a',
+    # ★場が多い日(10場以上)は場のタブが2段になり、「レースまとめ投票」は2段目(#course の外)に入る(2026-12-10)
+    "matome_tab": '#course li[value="00"] a, li[value="00"] a',
     "race_area": "#raceArea",
     "race_box": '#raceArea input[type="checkbox"][value="{date}_{jcd}_{rno}"]',
     "race_checked": '#raceArea input[type=checkbox][value*="_"]:checked',   # レースの欄だけ（全R は数えない）
@@ -99,6 +100,21 @@ def _norm(text):
 
 # オッズパークの買い目一覧・確認画面では場名が略されることがある（実物 2026-09-29: いわき平 →「平」）
 PLACE_SHORT = {"いわき平": {"平"}}
+
+
+# 場のタブを全部読む: [[場コード(li の value), 表示名], ...]（2026-12-10〜）
+#   1) ul#course の li・同じ入れ物(親)の中の li[value]・id が course で始まる ul の li（場が多い日の2段目）
+#   2) ページ全体の li[value] のうち value が2けた(場コード。00 = レースまとめ投票)のものも足す(1) と同じものは足さない)。名前が合うものだけ使う
+COURSE_JS = """() => {
+  const seen = new Set(), out = [];
+  const add = (ls) => { for (const l of ls) if (!seen.has(l)) { seen.add(l); out.push([l.getAttribute('value') || '', l.innerText || '']); } };
+  const c = document.querySelector('#course');
+  add(document.querySelectorAll('#course li'));
+  if (c && c.parentElement) add(c.parentElement.querySelectorAll('li[value]'));
+  add(document.querySelectorAll('ul[id^="course"] li'));
+  add([...document.querySelectorAll('li[value]')].filter((l) => /^\\d{2}$/.test(l.getAttribute('value') || '')));
+  return out;
+}"""
 
 
 def place_matches(text, place):
@@ -454,14 +470,17 @@ class Session:
             self._to_matome(vp)
 
     def course_code(self, vp, place):
-        """ul#course の li から場コード。無ければ None / 発売が無ければ ""（inactive）
+        """場のタブ(li の value が場コード)から場コード。無ければ None / 発売が無ければ ""（inactive）
 
         ★買い目を消した直後などは、画面の切り替わりの途中で一覧が空や途中のことがある（実物 2026-09-29 いわき平）。
           見つからなければ、まとめ投票を開き直して1回だけ読み直す。それでも一覧が空なら画面がおかしいので失敗にする
+        ★場が多い日(10場以上)はタブが2段になり、2段目は ul#course の外に入る（2026-12-10 佐世保が「場の一覧に無い」で
+          買えなかった。一覧には1段目の9場だけが出ていた）。#course のほか、同じ入れ物の中の li[value]・id が course で
+          始まる ul も読み、それでも無ければページ全体の場のタブ(value が2けたの li)から探す
         """
         names = []
         for attempt in range(2):
-            items = vp.eval_on_selector_all(SEL["course_li"], "ls => ls.map(l => [l.getAttribute('value') || '', l.innerText])")
+            items = vp.evaluate(COURSE_JS)
             names = [_norm(n) for _, n in items]
             for value, name in items:
                 if _norm(name) == place:
@@ -472,7 +491,9 @@ class Session:
         if not [n for n in names if n]:
             png = shot(vp, self.shot_dir, "course_empty", html=True)
             raise RuntimeError("場の一覧が読めない（画面の切り替わりの途中？）" + (f"（{png}）" if png else ""))
-        self.last_course_names = names
+        self.last_course_names = [n for n in names if n and n != _norm("レースまとめ投票")]
+        # 次に直すときのため、画面を残す(この PC の shots だけ。残高やお名前が写ることがあるので人に渡さない)
+        self.last_course_png = shot(vp, self.shot_dir, "course_missing", html=True)
         return None
 
     def open_race(self, b):
@@ -480,7 +501,9 @@ class Session:
         self._reload_matome(vp)
         jcd = self.course_code(vp, b.place)
         if jcd is None:
-            raise SkipRace(f"オッズパークの場の一覧に「{b.place}」が無い（今日は売っていない？ 一覧: {'・'.join(getattr(self, 'last_course_names', []))}）")
+            png = getattr(self, "last_course_png", None)
+            raise SkipRace(f"オッズパークの場の一覧に「{b.place}」が無い（今日は売っていない？ 一覧: {'・'.join(getattr(self, 'last_course_names', []))}）"
+                           + (f"（画面: {png}）" if png else ""))
         if not jcd:
             raise SkipRace(f"{b.place}は発売が終わっている")
         box = vp.locator(SEL["race_box"].format(date=b.date, jcd=jcd, rno=b.rno))

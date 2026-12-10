@@ -38,6 +38,9 @@ const VENUES = [
   { name: "別府", code: "86", cars: 7, closed: 0 },
   { name: "熊本", code: "", cars: 7, closed: 12 },
 ];
+// 場が多い日: 場のタブが2段になり、2段目(最後の場と「レースまとめ投票」)は #course の外の ul に入る(実物 2026-12-10・佐世保)
+const TWO_ROWS = localStorage.getItem("tworows") === "1";
+if (TWO_ROWS) VENUES.push({ name: "佐世保", code: "83", cars: 7, closed: 2 });
 const LS = localStorage;
 let AMOUNT = "";
 const slip = () => JSON.parse(LS.getItem("slip") || "[]");
@@ -56,9 +59,12 @@ function drawTop() {
   };
 }
 function drawMatome() {
-  $("#section2").innerHTML = '<ul id="course">' + VENUES.map((v) => '<li value="' + v.code + '" class="' + (v.code ? "notSelect" : "inactive") + '"><a' + (v.code ? ' href="#"' : "") + ">" + v.name + "</a></li>").join("") +
-    '<li value="00" class="long active"><a href="#">レースまとめ投票</a></li></ul>';
-  $('#course li[value="00"] a').onclick = () => { draw(); return false; };
+  const tab = (v) => '<li value="' + v.code + '" class="' + (v.code ? "notSelect" : "inactive") + '"><a' + (v.code ? ' href="#"' : "") + ">" + v.name + "</a></li>";
+  const matomeTab = '<li value="00" class="long active"><a href="#">レースまとめ投票</a></li>';
+  $("#section2").innerHTML = TWO_ROWS
+    ? '<ul id="course">' + VENUES.slice(0, -1).map(tab).join("") + '</ul><ul class="course2">' + tab(VENUES[VENUES.length - 1]) + matomeTab + "</ul>"
+    : '<ul id="course">' + VENUES.map(tab).join("") + matomeTab + "</ul>";
+  document.querySelector('li[value="00"] a').onclick = () => { draw(); return false; };
   $("#matome").style.display = "block";
   const sha = $("#shaArea tbody");
   if (sha.children.length === 1) for (let c = 1; c <= 9; c++) {
