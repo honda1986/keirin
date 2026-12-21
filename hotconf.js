@@ -22,6 +22,9 @@
   const PROF = /^[^\/\s]{1,6}[\s　]?[^\/\s]{0,6}\/\d{1,2}\/\d{1,3}$/;   // 府県/年齢/期(cardtext.js と同じ)
   // 出走表のテキスト → { cm: { 車番: 印 }, inferred: 1番車の印を推定したか }
   //   並びは「印・枠番・車番・名前・府県/年齢/期」の順(印の無い選手は印の行が無い)。2周目(別タブの繰り返し)に入ったら終わり
+  //   ★2026-12-21(hikitsugi §4-80): Kドリームスのページ全体のテキストは、印のあとに数字が1行入る(「◎ / 4 / 枠番 / 車番 / …」)。
+  //     前は印が読めず、2026-11-25〜12-21 の races.json・history.json の cm はほとんどが1つ(7番車)だけ・◎が無かった。
+  //     短くしたテキスト(raw)はこの数字が落ちるので前の形(印のすぐあとが枠番)のまま。どちらも読む
   function marksFromText(text) {
     const L = String(text || "").split("\n").map((x) => x.trim()).filter(Boolean);
     const cm = {}, seen = new Set();
@@ -30,7 +33,8 @@
       const car = +L[i - 2];
       if (seen.has(car)) break;
       seen.add(car);
-      if (MK.includes(L[i - 4])) cm[car] = L[i - 4];
+      const mk = MK.includes(L[i - 4]) ? L[i - 4] : i >= 5 && /^\d{1,2}$/.test(L[i - 4]) && MK.includes(L[i - 5]) ? L[i - 5] : null;
+      if (mk) cm[car] = mk;
     }
     let inferred = false;
     const used = new Set(Object.values(cm)), miss = MAIN.filter((m) => !used.has(m));
