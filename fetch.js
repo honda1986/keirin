@@ -37,12 +37,27 @@ const FRONT = require("./front.js");
 const DF = require("./datafile.js");
 // 出走表の予想印(記者の ◎○▲△×注)。🔥9車の「朝の自信度」に使う(hotconf.js。2026-11-24〜・hikitsugi §4-67)。Kドリームスのページにだけある(WINTICKET には無い)
 const HOTCONF = require("./hotconf.js");
+const D3T = require("./d3t.js");   // Ⓓの3人の三連単1点の記録(3人の組ごとの1番手の順番。記録だけ・hikitsugi §4-82)
 const KESSOKU = require("./kessoku.js");   // 決着しやすさ(本命ラインの先頭・番手で1・2着の見込み。表示と記録だけ・hikitsugi §4-76)
 const { VP: LOC_VP } = require("./hotloc.js");
 // 展開予想の「ラインで前について行けない(離れる)確率」(tenkai.js の detach。hikitsugi §4-25・§4-26)。🔥9車の条件に使う
 let TENKAI = null;
 try { TENKAI = require("./tenkai.js").load(JSON.parse(fs.readFileSync(path.join(__dirname, "tenkai-model.json"), "utf8"))); }
 catch (e) { console.log("展開モデルなし(離れる確率は出さない):", e.message); }
+
+// 3人の組ごとの、いちばんありそうな三連単の順番(d3t.js の o3)。入力の作り方は index.html の tenkaiInput と同じ。
+// ガールズと全員単騎のレースは出さない(試したときと同じ)。欠車があって車番が 1〜n でそろわないレースも出さない(倍率の組と合わない)
+function trioOrdersOf(p, r, bank, rankBase) {
+  if (!TENKAI || r.klass === "girls") return null;
+  const n = p.entries.length, ent = {}; for (const e of p.entries) ent[e.car] = e;
+  for (let c = 1; c <= n; c++) if (!ent[c]) return null;
+  const lines = (p.lines || []).map((l) => l.filter((c) => ent[c])).filter((l) => l.length);
+  if (!lines.some((l) => l.length >= 2)) return null;
+  const seen = new Set(lines.flat()); for (const e of p.entries) if (!seen.has(e.car)) lines.push([e.car]);
+  const R = {};
+  for (const e of p.entries) R[e.car] = [e.kyaku, e.k.nige, e.k.makuri, e.k.sashi, e.k.mark, e.S, e.B, e.score, rankBase[e.car] || 9, e.rate.sanren, e.age];
+  return D3T.encode(TENKAI.predict({ n, bank: bank ? bank[0] : 400, klass: r.klass, seri: p.seri || [], lines, R }).tri, n);
+}
 
 // 🔥の3人がいるラインで、番手か3番手のどちらかが前について行けない確率 = 1 − (1−p番手)(1−p3番手)。
 // 入力の作り方は index.html の tenkaiInput と同じ。分析(analysis/tenkai/hanare_bet.py)と同じく、
@@ -146,7 +161,7 @@ function parseDayIndex(html) {
   return out;
 }
 
-const MARK_COUNT = { races: 0, withHon: 0, inferred: 0, kp: 0 };   // ログ用(数だけ)
+const MARK_COUNT = { races: 0, withHon: 0, inferred: 0, kp: 0, o3: 0 };   // ログ用(数だけ)
 // 並び予想がまだ出ていないレースか(2026-12-07〜・hikitsugi §4-75)。ミッドナイトなどは、朝は出走表だけ出ていて並び予想が無いことがある
 //   (2026-12-07 岐阜・奈良: 朝の取得で全員が単騎になり、夕方の取り直し(main.yml 16:50)も GitHub の定時実行が動かず、夜まで並びが無かった)。
 //   noLines = Kドリームスのページに並び予想の欄が無かった(buildOne が付ける)。付いていない前の記録は「全員が単騎で車番の順」で見分ける。
@@ -216,6 +231,9 @@ function buildEntry(text, item) {
       cm: mk.cm, grade: p.grade, bank: bank || null, vp: LOC_VP[p.place] }));
   } catch (e) { console.error("  決着しやすさ:", e.message); }
   if (kp != null) MARK_COUNT.kp++;
+  // Ⓓの三連単1点の記録用(買い方・表示の予想は変えない)
+  let o3 = null; try { o3 = trioOrdersOf(p, r, bank, rankBase); } catch (e) { console.error("  三連単の順番:", e.message); }
+  if (o3) MARK_COUNT.o3++;
   const riders = p.entries.map((en) => {
     const sc = (r.scores || []).find((x) => x.car === en.car);
     return [en.car, en.age || 0, parseInt(en.ki, 10) || 0, posOf[en.car] ?? 3, rankBase[en.car] || 9,
@@ -242,6 +260,7 @@ function buildEntry(text, item) {
     // ss: S級S班の選手がいるか(🔥の9車は見送り。engine.js の f3PlanFrom)
     ss: p.entries.some((e) => e.grade === "SS"),
     seri: p.seri && p.seri.length ? p.seri.filter((q) => q.every((c) => cars.has(c))) : undefined,   // 競り [[カッコの前, 後], ...]。2026-09-30 から
+    o3: o3 || undefined,   // 3人の組ごとの、いちばんありそうな三連単の順番(d3t.js・2026-12-22〜)。Ⓓの三連単1点の記録だけに使う
     kp: kp != null ? Math.round(kp * 1000) / 1000 : undefined,   // 決着しやすさ(0〜1。kessoku.js・2026-12-09〜)。出せないレースは付けない
     cm: cm || undefined,   // 出走表の予想印 "◎3○5▲1△7×2"(hotconf.js。2026-11-24〜)。1番車の印は読めなければ推定(◎○▲△× のうち1つだけ空いているとき)
     plan,           // plan.brk: 🔥の3人のラインが切れる確率(lineBreakOf)。2026-10-13 から / plan.b1: 先頭のB率がいちばん(headB1Of)。2026-10-14 から
@@ -366,7 +385,7 @@ async function main() {
     races.push(e);
     console.log("  OK", e.place, e.raceNo, (e.score != null ? e.score + "%" : "ガールズ"), "ライン=" + JSON.stringify(e.lines));
   }
-  console.log(" 出走表の予想印: ◎が読めた " + MARK_COUNT.withHon + " / " + MARK_COUNT.races + " レース(1番車の印を推定 " + MARK_COUNT.inferred + ")・決着しやすさを出せた " + MARK_COUNT.kp + " レース");
+  console.log(" 出走表の予想印: ◎が読めた " + MARK_COUNT.withHon + " / " + MARK_COUNT.races + " レース(1番車の印を推定 " + MARK_COUNT.inferred + ")・決着しやすさを出せた " + MARK_COUNT.kp + " レース・三連単の順番(記録用)を出せた " + MARK_COUNT.o3 + " レース");
   if (PENDING_ONLY && waitLines.size) {
     // 取り直しても並び予想がまだのレースは、前の記録と同じなので書かない(races.json を毎回書き直さない)
     const still = races.filter((e) => waitLines.has(e.key) && linesMissing(e));
