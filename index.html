@@ -455,6 +455,7 @@
   .simroi tr.tot td { border-top: 2px solid var(--line); color: var(--muted); }
   .simroitxt { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; line-height: 1.7; }
   .simroitxt b { color: var(--gold); font-size: 13px; }
+  .d3t { margin: 8px 0 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; }
   .tkd .hd { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--muted); }
   .tkd .hd b { font-size: 17px; color: var(--gold); font-variant-numeric: tabular-nums; }
   .tkd .rw { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
@@ -3820,7 +3821,7 @@ function renderCal() {
       '<button id="calNext"' + (mi >= months.length - 1 ? " disabled" : "") + ">▶</button></div>" +
     '<div class="kpis">' + kpi(m.n, CAL.kind === "D" || CAL.kind === "all" ? "点" : "レース") + kpi(m.n ? m.hit + '<small style="font-size:11px;color:var(--muted)"> (' + Math.round(m.hit / m.n * 100) + "%)</small>" : "—", "的中") +
       kpi(m.roi != null ? m.roi + "%" : "—", "回収率", m.roi == null ? "" : m.roi >= 100 ? "pos" : "neg") +
-      kpi(m.n ? yen(m.pl) : "—", "収支(円)" + (m.unk ? "※" : ""), m.n ? (m.pl >= 0 ? "pos" : "neg") : "") + "</div>" +
+      kpi(m.n ? yen(m.pl) : "—", "収支(円)" + (m.unk ? "※" : ""), m.n ? (m.pl >= 0 ? "pos" : "neg") : "") + "</div>" + (CAL.kind === "D" ? d3tHtml(days, inMonth, mo) : "") +
     '<div class="calgrid">' + "日月火水木金土".split("").map((w, i) => '<div class="wd' + (i === 0 ? " sun" : i === 6 ? " sat" : "") + '">' + w + "</div>").join("") + cells + "</div>" +
     '<div id="calDetail">' + calDetail(CAL.sel, days[CAL.sel]) + "</div>";
   box.onclick = (e) => { const el = e.target.closest(".rh[data-i]"); if (el) openCalRace(+el.dataset.i); };   // 一覧の1行 → そのレースのページ
@@ -4006,11 +4007,35 @@ function calDetail(d8, day) {
     (day.live ? "今日の分は10分おきの速報で、夜に確定集計します。" : "いまの買い方をその日の予想に当てはめたさかのぼり計算を含みます。") +
     (!isA && !isT && list.some((x) => x[2] === 7 && x[7] != null) ? "倍率は確定オッズ" + (day.live ? "ではなく今の倍率。" : "。") : "") +
     (isA ? (day.live ? "倍率は締切2分前か今の倍率。" : "倍率は締切前の記録（自動投票が決めたとき）か、無ければ確定オッズ。") : "") +
-    (isD || (!isA && CAL.ev) ? "期待値はモデルDの計算（" + (day.live ? "締切2分前か今の倍率" : d8 <= "20260925" ? "その年より前のデータで作ったモデル・確定オッズ" : "締切前の倍率(記録があるレース)か確定オッズ") + "）。" : "") + "</div>" + allBtn;
+    (isD || (!isA && CAL.ev) ? "期待値はモデルDの計算（" + (day.live ? "締切2分前か今の倍率" : d8 <= "20260925" ? "その年より前のデータで作ったモデル・確定オッズ" : "締切前の倍率(記録があるレース)か確定オッズ") + "）。" : "") + "</div>" + (isD ? d3tDayHtml(day) : "") + allBtn;
 }
 // ---- 成績の一覧から、そのレースの詳細を開く(hikitsugi §4-33) ----
 //   今日のレースは races.json から(loadRace)。過去は pastcard ブランチの出走表テキスト:
 //   2022-01〜2026-09 = pcraw-YYYYMM.json.gz(pastcard.js)、それより後 = dayraw-YYYYMM.json.gz(毎晩 results.yml が足す)
+// ---- Ⓓの3人を三連単1点で買ったつもりの記録(★買わない・記録だけ。2026-12-22〜・d3t.js・hikitsugi §4-82) ----
+//   daily.json の d の行の 12番目 = 三連単の買い目・13番目 = 払戻(外れ 0 / 分からない null)。記録が無い行は数えない。1点100円。合計・収支には入れない
+function d3tRows(day) { return ((day && day.d) || []).filter((x) => typeof x[11] === "string" && calPick1(calDRow(x, "D")) != null); }
+function d3tSum(rows) {
+  const o = { n: 0, hit: 0, ret: 0, hit3: 0, ret3: 0, wait: 0 };
+  for (const x of rows) {
+    if ((x[5] !== 0 && x[5] !== 1) || x[12] == null || (x[5] === 1 && x[6] == null)) { o.wait++; continue; }
+    o.n++; if (x[12] > 0) { o.hit++; o.ret += x[12]; } if (x[5] === 1) { o.hit3++; o.ret3 += x[6]; }
+  }
+  return o;
+}
+function d3tHtml(days, inMonth, mo) {
+  const tr = (t, g) => "<tr><td>" + t + "</td><td>" + g.n + "点</td>" + (g.n ? "<td>" + g.hit + "回</td><td><b>" + Math.round(g.ret / g.n) + "%</b></td><td>" + Math.round(g.ret3 / g.n) + "%</td>" : "<td>—</td><td>—</td><td>—</td>") + "</tr>";
+  const all = d3tSum(Object.keys(days).flatMap((d) => d3tRows(days[d]))), m = d3tSum(inMonth.flatMap((d) => d3tRows(days[d])));
+  return '<div class="d3t" id="d3tBox"><div class="cct">記録だけ: Ⓓの3人を三連単1点で買ったつもり</div>' +
+    '<table class="simtbl"><thead><tr><th></th><th>点数</th><th>的中</th><th>三連単の回収</th><th>同じ組の3連複</th></tr></thead><tbody>' + tr(mo + "月", m) + tr("全期間", all) + "</tbody></table>" +
+    '<div class="note" style="font-size:10px;margin-top:4px">実際には買いません（自動投票・合計・収支には入りません）。2026/12/22 から、Ⓓが選んだ3人を展開予想でいちばんありそうな順番にした1点を100円で数えます。夜に集計。ガールズと全員単騎のレースは入りません。' +
+      (all.n < 200 ? "点数が少ないうちは、1回の的中で大きく動きます。" : "") + "</div></div>";
+}
+function d3tDayHtml(day) {
+  const rows = d3tRows(day); if (!rows.length) return "";
+  return '<div class="note" style="font-size:11px;margin-top:8px"><b>記録だけ・三連単1点</b>（買っていません）<br>' + rows.map((x) => esc(x[0]) + " " + esc(x[1]) + "　" + esc(x[11]) + "　" +
+    (x[12] > 0 ? '<span class="pos">的中 ' + x[12].toLocaleString() + "円</span>" : x[12] === 0 ? '<span class="neg">✗</span>' : "結果待ち")).join("<br>") + "</div>";
+}
 let CAL_ROWS = [], CAL_ROWS_D8 = "", PAST_RACE = null;
 const PAST_RAW = {};
 function pastRawMonth(name, ym) {

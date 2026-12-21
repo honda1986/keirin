@@ -138,6 +138,7 @@ function makeEntry(x, r, d8) {
     front: Array.isArray(x.front) ? x.front : undefined,   // ラインごとの前受け確率(front.js)。2026-09-30 から
     ai: Array.isArray(x.ai) && x.ai.length === 4 ? x.ai : undefined,   // WINTICKET の AI予想の4車(Ⓐ・aifav.js)。2026-11-03 から(それより前は aifill.js が wtai から)
     cm: typeof x.cm === "string" && x.cm ? x.cm : undefined,   // 出走表の予想印 "◎3○5▲1…"(hotconf.js・🔥9車の朝の自信度)。2026-11-24 から
+    o3: typeof x.o3 === "string" && x.o3 ? x.o3 : undefined,   // 3人の組ごとの、いちばんありそうな三連単の順番(d3t.js)。Ⓓの三連単1点の記録用。2026-12-22 から
     kp: typeof x.kp === "number" ? x.kp : undefined,   // 決着しやすさ(kessoku.js・本命ラインの先頭・番手で1・2着の見込み)。2026-12-09 から。Ⓐとの関係を後で確かめる(§4-76)
     // [🔥の買い目, 本命ラインが切れる確率, 先頭のB率1位](fetch.js の plan.brk / plan.b1)。🔥9車は17%未満なら見送り(hikitsugi §4-26)・
     // B率1位とそれ以外で金額を分けられる(§4-32)。確率は 2026-10-13・B率1位は 2026-10-14 から(無ければ null)
@@ -697,6 +698,7 @@ function aPickOf(dir, e, d) {
   const j = AIFAV.judge(e, o, n);
   return j.verdict === "buy" ? [j.ticket, j.odds, src] : null;
 }
+const D3T = require("./d3t.js");
 function writeDaily(dir, byDate, rankedOf) {
   const days = {};
   for (const d of Object.keys(byDate).sort()) {
@@ -714,6 +716,10 @@ function writeDaily(dir, byDate, rankedOf) {
         const dh = done ? ([e.f, e.s, e.t].sort((a, b) => a - b).join("=") === dp[0] ? 1 : 0) : -1;
         dd.push([e.place, e.raceNo, (e.riders || []).length || null, dp[0], e.f + "-" + e.s + "-" + (done ? e.t : "?"), dh,
           dh === 1 ? (e.p3fpay != null ? e.p3fpay : null) : 0, dp[2], dp[1], dp[3]]);
+        // ★記録だけ(買わない・hikitsugi §4-82): 12番目 = 同じ3人の三連単1点の買い目 "3-1-5"・13番目 = 払戻(外れ 0 / 3着待ち・払戻が不明 null)。
+        //   順番の記録(e.o3。2026-12-22〜)が無いレースの行は今までどおり10個のまま。11番目はアプリの今日の行が発走時刻に使っているので null
+        const t3 = D3T.ticket(e.o3, dp[0], (e.riders || []).length);
+        if (t3) dd[dd.length - 1].push(null, t3, !done ? null : t3 === e.f + "-" + e.s + "-" + e.t ? (e.p3pay != null ? e.p3pay : null) : 0);
         keepRes(e);
       }
       // Ⓐ: [場, R, 車立て, 買い目, 着順, 的中(1/0/-1), 払戻, 倍率, null, 出どころ](モデルDの行と同じ形。期待値の位置は空き)。2026-11-03〜
