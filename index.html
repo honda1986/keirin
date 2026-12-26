@@ -303,6 +303,8 @@
   .kb.cf1 { background: var(--panel2); color: var(--muted); }
   .kb.cf0 { background: rgba(228,114,107,.14); color: var(--red); }
   .kb.cfn { background: var(--panel2); color: var(--dim); font-weight: 700; }
+  .kb.cx { background: rgba(228,114,107,.16); color: var(--red); font-weight: 900; }   /* 開催中止(2026-12-26〜) */
+  .rrow.cx .rno, .rrow.cx .rt, .rrow.cx .rl { opacity: .4; }
   .kb.nl { background: var(--panel2); color: var(--muted); font-weight: 700; }   /* 並び待ち(2026-12-07〜) */
   .kb.ks { background: var(--panel2); color: var(--muted); font-weight: 700; }   /* 決着しやすさ(2026-12-09〜) */
   .racehead .ks { margin-top: 6px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1676,6 +1678,18 @@ function predict(parsed, bank, trackName, learnW) {
 // 本日の確定結果。loadResults()(画面の組み立ての節)が、レース日が合うときだけ入れる。
 // 以前は stats.json の todayRaces を日付を確かめずに使っていて、前日の結果が混ざりえた。
 let TODAY_RESULTS = [];
+// 開催中止のレース(cancel.json。live.js が10分おきに調べる。2026-12-26〜・hikitsugi §4-84)。{ "20261224": Set("宇都宮_1R", …) }。表示だけ(買い方・成績の計算は変えない)
+let CANCEL = null;
+async function loadCancel() {
+  try { const r = await fetch("./cancel.json", { cache: "no-store" }); if (r.ok) { const j = await r.json(), o = {}; for (const [d, a] of Object.entries(j.days || {})) o[d] = new Set(a); CANCEL = o; } } catch (e) { /* 無ければ出さない */ }
+  if (!CANCEL) CANCEL = {};
+}
+// d8 を省くと今日(races.json のレース日)。結果が出ているレースは中止と出さない
+function isCancel(place, raceNo, d8) {
+  const s = CANCEL && CANCEL[d8 || (RACE_DAY || "").replace(/-/g, "")]; if (!s || !s.has(place + "_" + raceNo)) return false;
+  return !!d8 || !(TODAY_RESULTS || []).some((z) => z.place === place && z.raceNo === raceNo && z.f != null);
+}
+const CX_BADGE = '<span class="kb cx">中止</span>';
 let LEARN_W = null; // 学習補正(learn.jsが生成したweights.json)
 (async () => { try { const r = await fetch("./weights.json", { cache: "no-store" }); if (r.ok) LEARN_W = await r.json(); } catch (e) {} })();
 // 競走得点の日次ログ。Kドリームスには前得点が無いので、ここから scoreDiff を復元する。
@@ -1974,17 +1988,19 @@ function renderRaceList() {
   document.querySelectorAll(".sfBtn").forEach((b) => b.classList.toggle("on", b.dataset.f === searchFilter));
   const nHot = raceList.filter(shoubuOn).length;
   $("shoubuHint").textContent = "今日 全" + raceList.length + "レース ・ 🔥 " + nHot + (D_KEYS.size ? " ・ Ⓓ " + D_KEYS.size : "") + (A_KEYS.size ? " ・ Ⓐ " + A_KEYS.size : "");
+  const cx = (x) => isCancel(x.place, x.raceNo), nCx = raceList.filter(cx).length;
+  if (nCx) $("shoubuHint").textContent += " ・ 開催中止 " + nCx;
   const mini = miniLines;
   let html = "";
   for (const v of venueOrder) {
     const rs = venues[v].filter(pass).sort((a, b) => rnoOf(a) - rnoOf(b));
     if (!rs.length) continue;
     const folded = foldedVenues.has(v);
-    html += '<div class="vhead" onclick="toggleVenue(\'' + esc2(v).replace(/'/g, "\\'") + '\')">' + (folded ? "▸ " : "▾ ") + esc2(v) + " <small>" + rs.length + "R ・ " + (rs[0].startTime || "") + "〜</small></div>";
+    html += '<div class="vhead" onclick="toggleVenue(\'' + esc2(v).replace(/'/g, "\\'") + '\')">' + (folded ? "▸ " : "▾ ") + esc2(v) + " <small>" + rs.length + "R ・ " + (rs[0].startTime || "") + "〜</small>" + (venues[v].every(cx) ? " " + CX_BADGE : "") + "</div>";
     if (folded) continue;
-    html += '<div class="vbox">' + rs.map((x) => '<div class="rrow' + (shoubuOn(x) ? " hot" : "") + '" onclick="loadRace(\'' + esc2(x.key).replace(/'/g, "\\'") + '\')">' +
+    html += '<div class="vbox">' + rs.map((x) => '<div class="rrow' + (cx(x) ? " cx" : shoubuOn(x) ? " hot" : "") + '" onclick="loadRace(\'' + esc2(x.key).replace(/'/g, "\\'") + '\')">' +
       '<span class="rno">' + rnoOf(x) + 'R</span><span class="rt">' + (x.startTime || "") + '</span><span class="rl">' + mini(x) + "</span>" +
-      '<span class="rr"><span class="bd">' + (x.noLines ? '<span class="kb nl" title="並び予想がまだ出ていません(30分おきに取り直します)">並び待ち</span>' : "") + (shoubuOn(x) ? '<span class="kb hot">🔥</span>' + confBadge(SHOUBU_ROWS.find((r) => r.key === x.key), false) : "") + (D_KEYS.has(x.key) ? '<span class="kb d">Ⓓ</span>' : "") + (A_KEYS.has(x.key) ? '<span class="kb a">Ⓐ</span>' : "") +
+      '<span class="rr"><span class="bd">' + (cx(x) ? CX_BADGE : x.noLines ? '<span class="kb nl" title="並び予想がまだ出ていません(30分おきに取り直します)">並び待ち</span>' : "") + (shoubuOn(x) ? '<span class="kb hot">🔥</span>' + confBadge(SHOUBU_ROWS.find((r) => r.key === x.key), false) : "") + (D_KEYS.has(x.key) ? '<span class="kb d">Ⓓ</span>' : "") + (A_KEYS.has(x.key) ? '<span class="kb a">Ⓐ</span>' : "") +
       (FAV2_MAP[x.key] ? '<span class="kb fav" title="3連複の1番人気(' + FAV2_MAP[x.key].odds + '倍)が当たる見込み。参考・買い方ではない">本命' + Math.round(FAV2_MAP[x.key].p * 100) + "%</span>" : "") + "</span>" + resultChip(x) + "</span></div>").join("") + "</div>";
   }
   box.innerHTML = html || '<div class="empty">' + (searchFilter === "shoubu" ? "🔥・Ⓓ・Ⓐ のレースは今のところありません（「すべて」で全レース。Ⓓ・Ⓐは締切15分前から）" : "該当なし") + "</div>";
@@ -2002,6 +2018,7 @@ async function setRaceDay(d8) {
   if (!d8 || d8 >= todayD8()) { PAST_DAY = null; PAST_LIST = []; PAST_LOADING = false; syncDayNav(); renderRaceList(); return; }
   if (d8 < "20220101") d8 = "20220101";
   PAST_DAY = d8; PAST_LIST = []; PAST_LOADING = true; syncDayNav(); renderRaceList();
+  if (!CANCEL) await loadCancel();
   const list = await pastDayList(d8);
   if (PAST_DAY !== d8) return;     // 読んでいるあいだに日を変えた
   PAST_LIST = list; PAST_LOADING = false; renderRaceList();
@@ -2055,6 +2072,8 @@ function renderPastList() {
   const pass = (x) => searchFilter === "all" || has(x);
   const nH = PAST_LIST.filter((x) => x.h).length, nD = PAST_LIST.filter((x) => x.d.length).length, nA = PAST_LIST.filter((x) => x.a.length).length;
   hint.textContent = pastDayLabel(d8) + " 全" + PAST_LIST.length + "レース" + (d8 < "20250101" ? "（🔥・Ⓓ・Ⓐと結果の記録は2025年から）" : " ・ 🔥 " + nH + (nD ? " ・ Ⓓ " + nD : "") + (nA ? " ・ Ⓐ " + nA : "")) ;
+  const cx = (x) => isCancel(x.place, x.rno + "R", d8), nCx = PAST_LIST.filter(cx).length;
+  if (nCx) hint.textContent += " ・ 開催中止 " + nCx;
   const venues = {};
   for (const x of PAST_LIST) (venues[x.place] = venues[x.place] || []).push(x);
   const first = (g) => g.map((x) => x.startTime || "99:99").sort()[0];
@@ -2063,14 +2082,14 @@ function renderPastList() {
     const rs = venues[v].filter(pass).sort((a, b) => a.rno - b.rno);
     if (!rs.length) continue;
     const folded = foldedVenues.has(v);
-    html += '<div class="vhead" onclick="toggleVenue(\'' + esc2(v).replace(/'/g, "\\'") + '\')">' + (folded ? "▸ " : "▾ ") + esc2(v) + " <small>" + rs.length + "R ・ " + (rs[0].startTime || "") + "〜</small></div>";
+    html += '<div class="vhead" onclick="toggleVenue(\'' + esc2(v).replace(/'/g, "\\'") + '\')">' + (folded ? "▸ " : "▾ ") + esc2(v) + " <small>" + rs.length + "R ・ " + (rs[0].startTime || "") + "〜</small>" + (venues[v].every(cx) ? " " + CX_BADGE : "") + "</div>";
     if (folded) continue;
     html += '<div class="vbox">' + rs.map((x) => {
       const h = x.h, is9 = h && h[2] >= 8, cp = is9 && h[16] >= 1 && h[16] <= 4 ? h[16] : null;
       const cf = cp != null ? confBadge({ isTop: true, cpos: cp, loc: h[15] === 0 || h[15] === 1 || h[15] === 2 ? h[15] : null, cm: "1" }, false) : "";
-      return '<div class="rrow' + (is9 ? " hot" : "") + '" onclick="openPastRace(\'' + esc2(x.key).replace(/'/g, "\\'") + '\')">' +
+      return '<div class="rrow' + (cx(x) ? " cx" : is9 ? " hot" : "") + '" onclick="openPastRace(\'' + esc2(x.key).replace(/'/g, "\\'") + '\')">' +
         '<span class="rno">' + x.rno + 'R</span><span class="rt">' + (x.startTime || "") + '</span><span class="rl">' + miniLines(x) + "</span>" +
-        '<span class="rr"><span class="bd">' + (h ? '<span class="kb ' + (is9 ? "hot" : "ref") + '">🔥' + (is9 ? "" : "7") + "</span>" + cf : "") + (x.d.length ? '<span class="kb d">Ⓓ</span>' : "") + (x.a.length ? '<span class="kb a">Ⓐ</span>' : "") +
+        '<span class="rr"><span class="bd">' + (cx(x) ? CX_BADGE : "") + (h ? '<span class="kb ' + (is9 ? "hot" : "ref") + '">🔥' + (is9 ? "" : "7") + "</span>" + cf : "") + (x.d.length ? '<span class="kb d">Ⓓ</span>' : "") + (x.a.length ? '<span class="kb a">Ⓐ</span>' : "") +
         "</span>" + pastResChip(x) + "</span></div>";
     }).join("") + "</div>";
   }
@@ -2503,6 +2522,7 @@ function closeTimeOf(hhmm) {
 const minsToClose = (hhmm) => { const s = minsToStart(hhmm); return s == null ? null : s - CLOSE_BEFORE; };
 function raceStatus(row, res) {
   if (res && !res.pending) return res.hit ? { cls: "hit", txt: "✅ 的中" } : { cls: "miss", txt: "✗ 不的中" };
+  if (!(res && res.pending) && isCancel(row.place, row.raceNo)) return { cls: "wait", txt: "開催中止" };
   const s = minsToStart(row.startTime);
   if (s == null) return { cls: "", txt: "" };
   const c = s - CLOSE_BEFORE;
@@ -2736,6 +2756,13 @@ function resBlockOrder(res) {
   return '<div class="resbox"><span style="color:var(--muted)">着順</span>' + order + (res.p3fpay != null ? '<span class="pay" style="color:var(--muted);font-size:12px">3複 ' + res.p3fpay.toLocaleString() + "円</span>" : "") + "</div>";
 }
 function kpi(v, k, cls) { return '<div class="kpi"><div class="v ' + (cls || "") + '">' + v + '</div><div class="k">' + k + "</div></div>"; }
+// 今日の開催中止(場ごとの件数)
+function heroCancel() {
+  const c = raceList.filter((x) => isCancel(x.place, x.raceNo)); if (!c.length) return "";
+  const v = {}; for (const x of c) v[x.place] = (v[x.place] || 0) + 1;
+  const all = c.length === raceList.length;
+  return '<div class="nextup" id="heroCancel" style="cursor:default">' + CX_BADGE + "<span>" + (all ? "今日は全レースが開催中止です" : "開催中止 " + c.length + "レース（" + Object.keys(v).map((p) => esc(p) + (raceList.filter((x) => x.place === p).length === v[p] ? "" : v[p] + "R")).join("・") + "）") + "</span></div>";
+}
 // 今日のまとめ。items = [{k:"hot"|"D"|"A", r:行}]。見送り(帯の外)は数えない
 function renderHero(items, done, next) {
   const box = $("heroBox"); if (!box) return;
@@ -2757,6 +2784,7 @@ function renderHero(items, done, next) {
       ? '<div class="nextup" onclick="loadRace(\'' + esc2(next.r.key).replace(/'/g, "\\'") + '\')"><span class="lbl">次</span><b>' + closeTimeOf(next.r.startTime) + " " + esc(next.r.place) + esc(next.r.raceNo) + "</b>" +
           '<span class="bl">' + ticketBalls(next.r.ticket, "s") + '</span><span class="rest">' + raceStatus(next.r, null).txt.replace("締切まで", "あと") + "</span></div>"
       : items.length && done.length === items.length ? '<div class="nextup" style="cursor:default">🏁 今日の分はすべて確定しました</div>' : "") +
+    heroCancel() +
     '<div class="heronote">収支は 💴 の金額で買った分（見送りは除く）' + (unknown ? "・※配当確認中の的中を含む" : "") + "。Ⓓ・Ⓐは締切15分前から出ます</div>";
 }
 // ---- モデルD(evd.js): 全レースから「期待値1.10以上・23倍以下」(evd.js の PICK。締切前の倍率なので上限は oddsHiPre。2026-11-11〜・hikitsugi §4-56)の組を全部(1行=1点) ----
@@ -3445,6 +3473,7 @@ function paintShoubu() {
   if (sig !== D_SIG) { D_KEYS = dk; A_KEYS = ak; FAV2_MAP = fm; D_SIG = sig; renderRaceList(); }
   const ord = { hot: 0, D: 1, A: 2 };
   const items = rows9.map((r) => ({ k: "hot", r })).concat(drows.map((r) => ({ k: "D", r })), arows.map((r) => ({ k: "A", r })))
+    .filter((it) => !isCancel(it.r.place, it.r.raceNo))   // 開催中止は「これから」に出さない(まとめに件数を出す)
     .sort((a, b) => byTime(a.r, b.r) || ord[a.k] - ord[b.k]);
   const fin = (it) => { const x = f3ResultOf(it.r.place, it.r.raceNo, it.r.ticket); return !!(x && !x.pending); };
   const done = items.filter(fin), now = items.filter((it) => !fin(it));
@@ -3516,6 +3545,7 @@ function doneRowRef(r) {
 async function loadResults() {
   if (!RACE_DAY) return;
   const d8 = RACE_DAY.replace(/-/g, "");
+  await loadCancel();
   let arr = [];
   try {
     const r = await fetch("./stats.json", { cache: "no-store" });
@@ -3991,6 +4021,7 @@ function calDetail(d8, day) {
     let right;
     // 見送りの理由は左の倍率(帯の外)か赤い期待値で分かるので、ここは短く(スマホの幅に収める)
     if (k.startsWith("skip")) right = '<span class="pay" style="color:var(--muted);font-size:11px;font-weight:700" title="' + ({ skip: "帯の外", skipEv: "モデルDの期待値が" + (typeof EVD !== "undefined" ? EVD.PICK.minEv : 1.1).toFixed(2) + "未満", skipBrk: "本命ラインが切れにくい(離れる確率17%未満)", skipHon: "出走表の◎が本命ラインの番手", skipLocH: "本命ラインの先頭が地元(7車)", skipLocO: "本命ラインの番手・3番手に地元がいない(7車)", skipS2: "2人だけ来る組で見送り(9車は目安より多い・7車は少なくない)", skipSet: "買い方の設定で買わない", skipB1: "先頭のB率1位ではない(分からないレースも)", skipDup: (x[15] === "D" ? "Ⓓ" : "🔥") + "と同じ組(重ねて買わない)" })[k] + '">' + (k === "skipDup" ? "重ねない" : "見送り") + "</span>";
+    else if (x[5] == null && day.live && isCancel(x[0], x[1])) right = '<span class="pay" style="color:var(--red);font-size:11px;font-weight:700">開催中止</span>';
     else if (x[5] == null) right = '<span class="pay" style="color:var(--muted);font-size:11px;font-weight:700">' + (x[8] ? "発走 " + x[8] : "結果待ち") + "</span>";
     else if (x[5] === -1) right = '<span class="pay" style="color:var(--muted);font-size:11px;font-weight:700">3着確認中</span>';
     else if (x[5] === 1) right = '<span class="pay pos">' + (x[6] != null ? Math.round(x[6] * calYen(x) / 100).toLocaleString() + "円" : "的中") + "</span>";
@@ -4098,6 +4129,10 @@ function raceResOf(place, raceNo) {
 function paintRaceRes() {
   const el = $("raceRes"); if (!el || !RES_AT) return;
   const r = raceResOf(RES_AT[0], RES_AT[1]), P = PAST_RACE;
+  if ((!r || r.f == null) && (P || ANA_ROW) && isCancel(RES_AT[0], RES_AT[1], P ? P.d8 : null)) {
+    el.innerHTML = '<div class="rh2">' + CX_BADGE + ' このレースは開催中止になりました</div><div class="note" style="font-size:11px">買った車券は返還されます。予想は出走表が出たときのものです。</div>';
+    el.classList.remove("hidden"); return;
+  }
   if (!r || r.f == null) { el.classList.add("hidden"); el.innerHTML = ""; return; }
   const pos = (c, k) => "<span>" + k + (c != null ? ball(+c, "") : '<span class="cb" style="background:var(--panel2);color:var(--dim)">?</span>') + "</span>";
   const pay = (k, v) => (v != null ? "<span>" + k + " <b>" + v.toLocaleString() + "円</b></span>" : "");

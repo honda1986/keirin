@@ -6,6 +6,9 @@
 //   ・予想はふだんと同じ fetch.js(FETCH_DATE)。前回開催の得点の増減は、その日より前の scores.json だけを見る(prevMeetScore)
 //   ・結果・3連複配当・確定オッズは results.js / gitfill.js と同じく WINTICKET の1レース1ページ
 //   ・締切前の倍率の記録は無いので、期待値・モデルDは確定オッズで計算される(成績では出どころ "f")
+//   ・2026-12-26〜 WINTICKET が海外から取れないとき(GitHub)は、出走表は fetch.js が Kドリームスから・結果は Kドリームスの払戻一覧から取る。
+//     確定オッズはこのあと odds.js が足す(wtday.yml)。hikitsugi §4-84(12/25 の順延のミッドナイト 14R)
+//   ・三連単1点の記録(o3・§4-82)は付けない(レースより前に決めた順番だけを数える約束なので)
 //   ・作り直した記録には rb: 1 を付ける(後から作った予想。分析で外せるように)
 //
 // 使い方: node wtday.js --date=YYYY-MM-DD [--apply] [--dayraw=<pastcard ブランチのフォルダ>]
@@ -16,7 +19,7 @@ const path = require("path");
 const zlib = require("zlib");
 const { spawnSync } = require("child_process");
 const WT = require("./wt.js");
-const { raceDate, normalizeResult, makeEntry, saveFinalOdds } = require("./results.js");
+const { raceDate, normalizeResult, makeEntry, saveFinalOdds, isKd, kdHarai } = require("./results.js");
 
 const arg = (k) => { const a = process.argv.find((x) => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3) : ""; };
 const DATE = arg("date"), APPLY = process.argv.includes("--apply"), DAYRAW = arg("dayraw");
@@ -39,14 +42,18 @@ async function main() {
 
   // 2. 結果(まだ history に無いレースだけ)
   const want = races.filter((x) => !done.has(d8 + "_" + x.key));
-  const got = want.length ? await WT.finishedRaces(want) : {};
+  const wtWant = want.filter((x) => !isKd(x.url)), got = wtWant.length ? await WT.finishedRaces(wtWant) : {};
+  if (want.length > wtWant.length) {
+    const day = await kdHarai(DATE); if (!day) { console.error("払戻一覧が取れないので中止します"); process.exit(1); }
+    for (const x of want.filter((y) => isKd(y.url))) { const k = x.place + "_" + x.raceNo; if (day[k]) got[k] = { res: day[k] }; }
+  }
   let added = 0, noRes = 0;
   const finalOdds = {};
   for (const x of want) {
     const g = got[x.place + "_" + x.raceNo];
     if (g && g.odds) finalOdds[d8 + "_" + x.key] = g.odds;
     if (!g || !g.res || !normalizeResult(g.res)) { noRes++; continue; }
-    hist.entries.push({ ...makeEntry(x, g.res, d8), rb: 1 });
+    hist.entries.push({ ...makeEntry(x, g.res, d8), rb: 1, o3: undefined });
     done.add(d8 + "_" + x.key);
     added++;
   }

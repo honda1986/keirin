@@ -1,4 +1,4 @@
-name: 予想が無い日を作り直す(WINTICKET)
+name: 予想が無い日を作り直す
 
 # 予想(races.json)が1件も残っていない日を、WINTICKET の当時の出走表から作り直して成績に足す(wtday.js・hikitsugi §4-47)。
 # 2026-10-22(Kドリームスが朝から止まった日)のため。作り直した記録には rb: 1 が付く。既にあるレースは触らない。
@@ -44,6 +44,14 @@ jobs:
           git fetch -q --depth=1 origin refs/heads/pastcard
           rm -rf /tmp/pcb && git worktree add -q --detach /tmp/pcb FETCH_HEAD
           if [ "$MODE" = "apply" ]; then node wtday.js --date="$D" --apply --dayraw=/tmp/pcb; else node wtday.js --date="$D"; fi
+      # Kドリームスから作り直したときの確定オッズ(WINTICKET のときは wtday.js が足しているので何も増えない)
+      - name: 確定オッズを足す
+        if: ${{ github.event.inputs.mode == 'apply' }}
+        env:
+          D: ${{ github.event.inputs.date }}
+        run: |
+          N=$(( ( $(TZ=Asia/Tokyo date +%s) - $(TZ=Asia/Tokyo date -d "$D" +%s) ) / 86400 + 1 ))
+          if [ "$N" -ge 1 ] && [ "$N" -le 30 ]; then node odds.js "$N" --apply --conc=4 || true; fi
       - name: 成績を作り直す
         if: ${{ github.event.inputs.mode == 'apply' }}
         run: |
@@ -72,7 +80,7 @@ jobs:
           git config user.email "actions@github.com"
           git add history.json stats.json daily.json odds-*.json
           git diff --cached --quiet && echo "変更なし" && exit 0
-          git commit -m "wtday: ${{ github.event.inputs.date }} を WINTICKET の出走表から作り直した"
+          git commit -m "wtday: ${{ github.event.inputs.date }} を作り直した"
           for i in 1 2 3 4 5 6; do
             if git pull --rebase --autostash origin main && git push; then echo "push成功 (試行 $i)"; exit 0; fi
             echo "競合のためリトライ $i/6"; sleep 6
