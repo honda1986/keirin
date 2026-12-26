@@ -63,7 +63,7 @@ function dayIndex(html) {
   const seen = new Set(), out = [];
   for (const m of html.matchAll(/\/([a-z]+)\/racedetail\/(\d{16})\//g)) {
     const rid = m[2]; if (seen.has(rid)) continue; seen.add(rid);
-    const place = PID2NAME[parseInt(rid.slice(0, 2), 10)], rno = parseInt(rid.slice(-4), 10);
+    const place = PID2NAME[parseInt(rid.slice(0, 2), 10)], rno = parseInt(rid.slice(-2), 10);
     if (place && rno >= 1 && rno <= 12) out.push({ place, rno, url: `https://keirin.kdreams.jp/${m[1]}/racedetail/${rid}/` });
   }
   return out;

@@ -118,7 +118,7 @@ function parseDayIndex(html, d8) {
     const roma = m[1], rid = m[2];
     if (seen.has(rid)) continue; seen.add(rid);
     const pid = parseInt(rid.slice(0, 2), 10);
-    const rno = parseInt(rid.slice(-4), 10);
+    const rno = parseInt(rid.slice(-2), 10);
     const place = PID2NAME[pid];
     if (!place || !(rno >= 1 && rno <= 12)) continue;
     out.push({ rid, roma, place, rno, id: d8 + "_" + place + "_" + rno + "R",

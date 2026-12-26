@@ -147,13 +147,15 @@ const WT = require("./wt.js");
 const VENUE_PIDS = [11,12,13,21,22,23,24,25,26,27,28,31,32,34,35,36,37,38,42,43,44,45,46,47,48,51,53,54,55,56,61,62,63,71,73,74,75,81,83,84,85,86,87];
 const PID2NAME = {};
 if (TRACK_NAMES.length === VENUE_PIDS.length) TRACK_NAMES.forEach((n, i) => { PID2NAME[VENUE_PIDS[i]] = n; });
+// レースの番号(16桁) = 場2 + 開催の初日8 + 何日目2 + ★順延した日数2 + レース番号2(例: 取手 12/25初日が1日順延 = 23 20261225 01 01 05 → 12/26 の5R)。
+//   2026-12-26 まで後ろ4桁をレース番号と読んでいて、順延のレースが「101R」になり全部捨てていた(hikitsugi §4-83)。日付はページの本文から読むので正しい
 function parseDayIndex(html) {
   const seen = new Set(), out = [];
   for (const m of html.matchAll(/\/([a-z]+)\/racedetail\/(\d{16})\//g)) {
     const roma = m[1], rid = m[2];
     if (seen.has(rid)) continue; seen.add(rid);
     const pid = parseInt(rid.slice(0, 2), 10);
-    const rno = parseInt(rid.slice(-4), 10);
+    const rno = parseInt(rid.slice(-2), 10);
     const place = PID2NAME[pid];
     if (!place || !(rno >= 1 && rno <= 12)) continue;
     out.push({ src: "kd", place, raceNo: rno + "R", rno, url: `https://keirin.kdreams.jp/${roma}/racedetail/${rid}/` });
