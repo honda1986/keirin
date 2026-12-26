@@ -104,7 +104,7 @@ for (const ym of yms) {
     const c = lines[i]; if (c.length < hd.length) continue;
     const rid = c[iR]; if (!rid || rid.length < 12) continue;
     const place = PID2NAME[parseInt(rid.slice(0, 2), 10)]; if (!place) continue;
-    const dt = new Date(Date.UTC(+rid.slice(2, 6), +rid.slice(6, 8) - 1, +rid.slice(8, 10)) + (parseInt(rid.slice(10, 12), 10) - 1) * 86400000);
+    const dt = new Date(Date.UTC(+rid.slice(2, 6), +rid.slice(6, 8) - 1, +rid.slice(8, 10)) + (parseInt(rid.slice(10, 12), 10) - 1 + parseInt(rid.slice(12, 14), 10)) * 86400000);
     const d8 = dt.toISOString().slice(0, 10).replace(/-/g, "");
     const id = d8 + "_" + place + "_" + parseInt(c[iN], 10) + "R";
     const o = (res[id] = res[id] || { fin: {}, p3f: null, p3t: null });

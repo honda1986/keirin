@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = 0, ng = 0, cnt = 0;
   for (const [rid, roma] of seen) {
     if (cnt >= N) break;
-    const id = d8 + "_" + PID2NAME[parseInt(rid.slice(0, 2), 10)] + "_" + parseInt(rid.slice(-4), 10) + "R";
+    const id = d8 + "_" + PID2NAME[parseInt(rid.slice(0, 2), 10)] + "_" + parseInt(rid.slice(-2), 10) + "R";
     const s = saved[id]; if (!s) continue;
     cnt++;
     const p = parseTrio(await (await fetch(`https://keirin.kdreams.jp/${roma}/racedetail/${rid}/?pageType=odds&kakeshikiType=3renhuku`, { headers: { "User-Agent": UA } })).text());

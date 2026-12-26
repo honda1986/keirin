@@ -54,7 +54,7 @@ function htmlToTextNow(html) {
   const seen = new Set(); let list = [];
   for (const m of idx.matchAll(/\/([a-z]+)\/racedetail\/(\d{16})\//g)) {
     if (seen.has(m[2])) continue; seen.add(m[2]);
-    const pid = parseInt(m[2].slice(0, 2), 10), rno = parseInt(m[2].slice(-4), 10);
+    const pid = parseInt(m[2].slice(0, 2), 10), rno = parseInt(m[2].slice(-2), 10);
     const place = PID2NAME[pid];
     if (!place || !(rno >= 1 && rno <= 12)) continue;
     list.push({ place, rno, url: `https://keirin.kdreams.jp/${m[1]}/racedetail/${m[2]}/` });
