@@ -24,6 +24,34 @@ const WT = require("./wt.js");
 const isKd = (url) => /keirin\.kdreams\.jp\//.test(String(url || ""));
 
 const OUT = path.join(__dirname, "results-today.json");
+// ---- 開催中止(2026-12-26〜・hikitsugi §4-84) ----
+//   cancel.json = { updatedAt, days: { "20261224": ["宇都宮_1R", …] } }。アプリが今日・過去の日のレースに「中止」と出す(買い方・成績の計算には使わない)
+//   Kドリームスのレースのページの本文に「中止になりました」と出る(開催のほかの日のタブの「中止」とは別)。
+//   場ごとに、まだ結果が無いいちばん早いレースのページを1つだけ見る。中止なら、その場の残りのレースも1つずつ確かめる(1レースだけの中止・途中から中止もある)
+const CANCEL = path.join(__dirname, "cancel.json");
+const isCancelPage = (html) => /中止になりました/.test(String(html || "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
+// races = 今日のレース [{ place, raceNo, startTime, url }]・done = 結果があるレースの Set・prev = 前に中止と分かったレースの Set → 今の中止の Set
+//   isOld(x) = 発走からだいぶたったのに結果が無いレース(不成立など)。中止でなければ飛ばして次のレースを見る(そこで止まると、後の中止を見落とす)
+//   ページが取れないときは前のまま。いちばん早いレースが中止でなくなったら(取り消し・別のレースの読み違い)その場の印を消して見直す
+async function findCancelled(races, done, prev, getPage, wait, isOld) {
+  const key = (x) => x.place + "_" + x.raceNo, out = new Set(), byPlace = {};
+  for (const x of races) if (!done.has(key(x))) (byPlace[x.place] = byPlace[x.place] || []).push(x);
+  let pages = 0;
+  for (const rs of Object.values(byPlace)) {
+    rs.sort((a, b) => String(a.startTime || "99:99").padStart(5, "0").localeCompare(String(b.startTime || "99:99").padStart(5, "0")));
+    let first = true;   // いちばん早いレースをまだ確かめていない
+    for (let i = 0; i < rs.length; i++) {
+      const x = rs[i], k = key(x);
+      if (!first && (prev.has(k) || pages >= 100)) { if (prev.has(k)) out.add(k); continue; }
+      let c; try { pages++; c = isCancelPage(await getPage(x.url)); } catch (e) { c = null; }
+      if (wait) await WT.sleep(wait);
+      if (c === null) { if (first) { for (const y of rs) if (prev.has(key(y))) out.add(key(y)); break; } continue; }
+      if (c) out.add(k); else if (first && !(isOld && isOld(x))) break; else if (first) continue;
+      first = false;
+    }
+  }
+  return out;
+}
 
 // 払戻一覧の1レース分を、アプリで使う形にそろえる。着順が確定していなければ null
 function toResult(v) {
@@ -102,6 +130,19 @@ async function main() {
   }
   console.log(`レース日 ${day} / races.json ${keys.size}R / 見に行った ${todo.length}R / 確定して対応がとれた ${Object.keys(found).length}R`);
 
+  // 開催中止(Kドリームスの出走表のレースだけ)。調べられなくても結果の取り込みは続ける
+  try {
+    let cj = { days: {} }; try { cj = JSON.parse(fs.readFileSync(CANCEL, "utf8")); } catch (e) { /* まだ無い */ }
+    const d8 = day.replace(/-/g, ""), old = new Set((cj.days || {})[d8] || []);
+    const done = new Set([...Object.keys(have).filter((k) => have[k].f != null), ...Object.keys(found)]);
+    const now = await findCancelled(list.filter((x) => raceDate(x) === day && isKd(x.url)), done, old, get, 300, (x) => nowMin - startMin(x.startTime) > 40);
+    if (now.size || old.size) console.log("開催中止:", now.size, "R");
+    if (!DRY && JSON.stringify([...now].sort()) !== JSON.stringify([...old].sort())) {
+      cj.days = cj.days || {}; if (now.size) cj.days[d8] = [...now].sort(); else delete cj.days[d8];
+      cj.updatedAt = new Date().toISOString(); fs.writeFileSync(CANCEL, JSON.stringify(cj)); console.log("cancel.json を書きました");
+    }
+  } catch (e) { console.error("開催中止の確認に失敗:", e.message); }
+
   const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : null;
   const { races, added, updated } = merge(prev, day, found);
   console.log(`追加 ${added} / 配当の追記 ${updated} / 合計 ${Object.keys(races).length}R`);
@@ -113,4 +154,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { toResult, merge };
+module.exports = { toResult, merge, isCancelPage, findCancelled };
