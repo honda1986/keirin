@@ -254,15 +254,50 @@
       kimari: res.riders ? kimariOf(scenarios, res.riders) : res.kimari, oddsMixed: true });
   }
 
-  // 予想印: 3連単の1番手の 1着-2着-3着 に ◎○▲、残りは3着以内の確率の順に △ ×
+  // 表示の%を実際の当たり方に合わせる(2026-12-30〜・hikitsugi §4-85)。★アプリの表示だけ。予想の順番・記録(d3t.js の o3)・買い方には使わない
+  //   学習に使っていない 2026-10-01〜12-29 の 6,418R で、3連単の1番手は15%未満なら確率どおり、15%以上は控えめだった(30%以上は 予想33% → 実際58%)。1着・3連複・3着以内も堅いレースほど控えめ
+  //   x = 1番手の3連単の確率 → y = 直した後(あいだはロジットの上げ幅を直線でつなぐ。x の最後より上は同じ上げ幅)。1か月ずつ除いて決めても 20%→22〜25・27%→30〜33・33%→59〜64
+  //   レースの中は全部の3連単を p^T して割り戻し(T は1番手が y になる値)、3連複・着順・筋書きの1着・決まり手はそこから出し直す(足し算が合う)
+  //   ★model = この曲線を決めた展開モデルの版。モデルを作り直したら曲線も決め直す(版が違えば何もしない)
+  const CALIB = { model: "T-2026-10b", x: [0.15, 0.20, 0.27, 0.33], y: [0.15, 0.23, 0.31, 0.60] };
+  const logit = (p) => Math.log(p / (1 - p));
+  function calibTop(p) {
+    const { x, y } = CALIB, n = x.length; if (!(p > x[0]) || p >= 1) return p;
+    let i = 1; while (i < n - 1 && p > x[i]) i++;
+    const d = (j) => logit(y[j]) - logit(x[j]), f = Math.min(1, (logit(p) - logit(x[i - 1])) / (logit(x[i]) - logit(x[i - 1])));
+    return 1 / (1 + Math.exp(-(logit(p) + d(i - 1) + (d(i) - d(i - 1)) * f)));
+  }
+  function calib(res) {
+    if (!res || !Array.isArray(res.tri) || !res.tri.length || !MODEL || MODEL.version !== CALIB.model) return res;
+    const p0 = res.tri[0][3], goal = calibTop(p0); if (!(goal > p0 + 1e-9)) return res;
+    const rel = res.tri.map((t) => Math.log(Math.max(t[3], 1e-12) / p0)), z = (T) => rel.reduce((a, v) => a + Math.exp(T * v), 0);
+    let lo = 1, hi = 12; for (let i = 0; i < 50; i++) { const T = (lo + hi) / 2; if (1 / z(T) < goal) lo = T; else hi = T; }
+    const T = (lo + hi) / 2, zt = z(T), tri = res.tri.map((t, i) => [t[0], t[1], t[2], Math.exp(T * rel[i]) / zt]);
+    const fk = {}, place = {}, pw = {}; for (const c of Object.keys(res.place)) { place[c] = [0, 0, 0]; pw[c] = 0; }
+    for (const [a, b, c, p] of tri) { const k = [a, b, c].sort((u, v) => u - v).join("="); fk[k] = (fk[k] || 0) + p; place[a][0] += p; place[b][1] += p; place[c][2] += p; pw[a] += p; }
+    // 3連複の順番は元のまま(ほぼ同じ確率の2組が逆になるときは、上の組の%にそろえる)
+    let up = 1; const fuku = res.fuku.map(([k]) => { up = Math.min(up, fk[k] || 0); return [k, up]; });
+    // 筋書き: 筋書きの確率はそのまま(①〜③と同じ)、筋書きごとの1着だけを直して、重ねた合計を新しい1着の確率に合わせる
+    const scenarios = res.scenarios.map((x) => Object.assign({}, x, { win: Object.assign({}, x.win) })), ps = scenarios.reduce((a, x) => a + x.p, 0) || 1;
+    for (let it = 0; it < 60; it++) {
+      const m = {}; for (const x of scenarios) for (const c of Object.keys(x.win)) m[c] = (m[c] || 0) + x.p / ps * x.win[c];
+      let worst = 0; for (const c of Object.keys(m)) worst = Math.max(worst, Math.abs(m[c] - (pw[c] || 0))); if (worst < 1e-7) break;
+      for (const x of scenarios) { let s = 0; for (const c of Object.keys(x.win)) s += x.win[c] *= m[c] ? (pw[c] || 0) / m[c] : 0; if (s) for (const c of Object.keys(x.win)) x.win[c] /= s; }
+    }
+    return Object.assign({}, res, { tri, fuku, place, pw, scenarios, kimari: res.riders ? kimariOf(scenarios, res.riders) : res.kimari,
+      markCars: marks(res).map((m) => m.car), calibrated: true, calibT: T });
+  }
+
+  // 予想印: 3連単の1番手の 1着-2着-3着 に ◎○▲、残りは3着以内の確率の順に △ ×(%を直した結果 calib は、直す前の印のまま)
   function marks(res) {
     const [a, b, c] = res.tri[0];
     const in3 = (car) => res.place[car][0] + res.place[car][1] + res.place[car][2];
+    if (res.markCars) return res.markCars.map((car, i) => ({ mark: "◎○▲△×"[i], car, win: res.place[car][0], top3: in3(car) }));
     const rest = Object.keys(res.place).map(Number).filter((x) => x !== a && x !== b && x !== c).sort((x, y) => in3(y) - in3(x));
     return [["◎", a], ["○", b], ["▲", c], ["△", rest[0]], ["×", rest[1]]].filter((x) => x[1] != null).map(([m, car]) => ({ mark: m, car, win: res.place[car][0], top3: in3(car) }));
   }
 
-  const api = { load, predict, given, detach, marks, withOdds, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
+  const api = { load, predict, given, detach, marks, withOdds, calib, calibTop, CALIB, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TENKAI = api;
 })(typeof self !== "undefined" ? self : this);
