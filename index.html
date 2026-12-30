@@ -692,7 +692,7 @@
 <script src="kessoku.js?v=20261209"></script>
 <script src="fav2.js?v=20261123"></script>
 <script src="front.js"></script>
-<script src="tenkai.js?v=20261210"></script>
+<script src="tenkai.js?v=20261230"></script>
 <script>
 const T = {
   "函館": [400, 51.3, 30.61, 0, 9.8, 16.2, 25.4, 26.2, 48.3, 40.9, 52.8, 26.3, 53.9, 39.1, 9.4, 4.2, 13006, "カント緩め直線短め。海陸風あり。捲りやや不発"],
@@ -2836,6 +2836,8 @@ const TENKAI_READY = (async () => {
   return false;
 })();
 let TK_SEQ = 0;
+// 表示の%を実際の当たり方に合わせる(tenkai.js の calib。2026-12-30〜・hikitsugi §4-85)。順番・印は変わらない。ブラウザに古い tenkai.js が残っていたらそのまま
+const tkCalib = (g) => (g && typeof TENKAI.calib === "function" ? TENKAI.calib(g) : g);
 let TK_ARGS = null, TK_ODDS_T = null;   // オッズ込みの予想印: 倍率が新しくなったら描き直す(hikitsugi §4-29)
 function tenkaiInput(p, r, b) {
   const ent = {}; for (const e of p.entries) ent[e.car] = e;
@@ -2966,10 +2968,10 @@ function simRoi(lgx) {
 }
 function paintSim() {
   const box = $("simBox"); if (!box || !TKSIM || typeof TENKAI === "undefined") return;
-  let g = null; try { g = TENKAI.given(TKSIM.inp, TKSIM.s, TKSIM.b); } catch (e) { g = null; }
+  let g = null; try { g = tkCalib(TENKAI.given(TKSIM.inp, TKSIM.s, TKSIM.b)); } catch (e) { g = null; }
   if (!g) { box.innerHTML = '<p class="note">この展開では計算できません。</p>'; return; }
   const L = g.lines, base = TKSIM.base || g;
-  const pc = (v) => (v >= 0.1 || v === 0 ? Math.round(v * 100) : (v * 100).toFixed(1)) + "%";
+  const pc = (v) => (v >= 0.1 || v === 0 ? (v < 1 - 1e-9 ? Math.min(99, Math.round(v * 100)) : 100) : (v * 100).toFixed(1)) + "%";
   const lgx = (i) => '<span class="tk-g">' + L[i].map((c) => ball(c, "s")).join("") + "</span>";
   const btn = (kind, i, inner) => '<button type="button" class="' + (TKSIM[kind] === i ? "on" : "") + '" onclick="simPick(\'' + kind + "'," + (i == null ? "null" : i) + ')">' + inner + "</button>";
   const pB = TKSIM.s != null ? g.pB[TKSIM.s] : g.lead;
@@ -3039,11 +3041,11 @@ async function paintTenkai(p, r, b) {
   // オッズ(締切前の3連複の倍率)が届いていれば、予想印・着順・3連単/3連複・全員の着順の確率はオッズ込み(TENKAI.withOdds)。①〜④⑥⑦は展開だけ
   TK_ARGS = [p, r, b];
   const snap = ANA_ROW && LIVE_ODDS && LIVE_ODDS.races ? LIVE_ODDS.races[ANA_ROW.key] : null;
-  const rs = (snap && TENKAI.withOdds(res, snap.o, snap.n || p.entries.length)) || res;
+  const rs = tkCalib((snap && TENKAI.withOdds(res, snap.o, snap.n || p.entries.length)) || res);
   TK_ODDS_T = snap ? snap.t : null;
   const oddsWhen = rs.oddsMixed ? (snap.upd ? snap.upd + "現在" : String(snap.t || "").slice(0, 5) + "取得") + "・締切" + Math.max(0, Math.round(snap.left)) + "分前の倍率" : "";
   const ent = {}; for (const e of p.entries) ent[e.car] = e;
-  const L = res.lines, pc = (v) => Math.round(v * 100) + "%";
+  const L = res.lines, pc = (v) => (v < 1 - 1e-9 ? Math.min(99, Math.round(v * 100)) : 100) + "%";   // 四捨五入で「100%」(必ず来る)と出さない(§4-85)
   const lg = (i) => '<span class="tk-g">' + L[i].map((c) => ball(c, "s")).join("") + "</span>";
   const pos = (c) => { const l = L.find((x) => x.includes(c)); return l.length === 1 ? "単騎" : ["先頭", "番手", "3番手"][Math.min(l.indexOf(c), 2)]; };
   const who = (c) => ball(c, "s") + " " + esc((ent[c] && ent[c].name) || "") + "<small style=\"color:var(--dim)\">（" + pos(c) + "）</small>";
@@ -3103,7 +3105,7 @@ async function paintTenkai(p, r, b) {
   // 展開を選んでシミュレーション(§4-78)。選んだ展開はレースを開き直すと「おまかせ」に戻る
   try {
     TKSIM = { inp: tenkaiInput(p, r, b), s: null, b: null, snap: snap && Array.isArray(snap.o) ? snap : null, n: p.entries.length, names: Object.fromEntries(p.entries.map((e) => [e.car, e.name || ""])) };
-    TKSIM.base = TENKAI.given(TKSIM.inp, null, null);
+    TKSIM.base = tkCalib(TENKAI.given(TKSIM.inp, null, null));
     paintSim(); $("simCard").classList.remove("hidden");
   } catch (e) { $("simCard").classList.add("hidden"); }
   // 予想印
@@ -3119,6 +3121,7 @@ async function paintTenkai(p, r, b) {
       '<div class="mreason">' + why[m.mark] + " ・ 1着 " + pc(m.win) + " ・ 3着以内 " + pc(m.top3) + "</div></div></div>").join("") +
     '<div class="note" style="margin-top:8px">3連単（1着→2着→3着の確率）</div><div class="tk-list">' + tan + "</div>" +
     '<div class="note" style="margin-top:8px">3連複</div><div class="tk-list">' + fuku + "</div>" +
+    (rs.calibrated ? '<p class="note" id="tkCalNote" style="font-size:10px;margin-top:4px">堅いレースは%が控えめに出ていたので、2026年10〜12月の実際の当たり方に合わせて直した%です（印と順番は同じ）。確率が高いほど倍率は低く、当たりやすい＝儲かる ではありません。</p>' : "") +
     '<details class="more" style="margin-top:8px"><summary>全員の着順の確率</summary><table class="tk-tbl"><thead><tr><th class="l">車</th><th>1着</th><th>2着</th><th>3着</th><th>3着以内</th><th>離れ</th></tr></thead><tbody>' +
       cars.map((c) => { const q = rs.place[c]; return '<tr><td class="l">' + ball(c, "s") + " " + esc((ent[c] && ent[c].name) || "") + "</td><td>" + pc(q[0]) + "</td><td>" + pc(q[1]) + "</td><td>" + pc(q[2]) + "</td><td><b>" + pc(q[0] + q[1] + q[2]) + "</b></td><td>" + (res.det && res.det[c] != null ? pc(res.det[c]) : "—") + "</td></tr>"; }).join("") +
     "</tbody></table></details>";

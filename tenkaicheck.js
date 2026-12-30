@@ -29,6 +29,31 @@ for (const x of X) {
 }
 console.log(`given: 選ばないときの predict との差の最大 ${gWorst.toExponential(2)}・全部の前受け×主導権で合計1`);
 if (gWorst > 1e-12) bad++;
+// calib(表示の%を実際に合わせる・§4-85): 順番・印は同じ / 15%までは何もしない / 確率の合計が1・3連複と着順と筋書きが3連単の足し算と合う / 元の結果は書き換えない
+{
+  const ng = (...a) => { bad++; console.log("★calib", ...a); }, C = T.CALIB, ev = (z, n) => { let i = 0; const m = {}; for (const [a, b, c, p] of z.tri) { const k = [a, b, c].sort((u, v) => u - v).join("="); m[k] = (m[k] || 0) + p; } const o = []; for (let a = 1; a <= n; a++) for (let b = a + 1; b <= n; b++) for (let c = b + 1; c <= n; c++) o.push(m[a + "=" + b + "=" + c] ? 0.75 / m[a + "=" + b + "=" + c] : 9999.9); return o; };
+  if (T.model.version !== C.model) ng("展開モデルの版が変わった。表示の%の曲線(CALIB)を決め直す", T.model.version, C.model);
+  for (let p = 0.005, q = 0; p < 0.95; p += 0.005) { const y = T.calibTop(p); if (y < q || y < p - 1e-12 || y >= 1 || (p <= C.x[0] && y !== p)) ng("曲線", p, y); q = y; }
+  C.x.forEach((x, i) => { if (Math.abs(T.calibTop(x) - C.y[i]) > 1e-9) ng("結び目", x, T.calibTop(x)); });
+  let nc = 0, n0 = 0; const one = (r, id) => {
+    const keep = JSON.stringify([r.tri, r.fuku, r.place, r.pw, r.scenarios]), y = T.calib(r);
+    if (JSON.stringify([r.tri, r.fuku, r.place, r.pw, r.scenarios]) !== keep) ng("元の結果を書き換えた", id);
+    if (r.tri[0][3] <= C.x[0]) { n0++; if (y !== r) ng("15%以下なのに直した", id); return; }
+    nc++; const near = (a, b, e) => Math.abs(a - b) <= e, sum = (o) => o.reduce((a, v) => a + v, 0);
+    if (!near(y.tri[0][3], T.calibTop(r.tri[0][3]), 1e-6)) ng("1番手の%", id, y.tri[0][3]);
+    if (!near(sum(y.tri.map((t) => t[3])), 1, 1e-9)) ng("合計", id);
+    if (y.tri.some((t, i) => t.slice(0, 3).join() !== r.tri[i].slice(0, 3).join() || (i && t[3] > y.tri[i - 1][3] + 1e-12))) ng("3連単の順番", id);
+    if (y.fuku.some((f, i) => f[0] !== r.fuku[i][0] || (i && f[1] > y.fuku[i - 1][1]))) ng("3連複の順番", id);
+    if (T.marks(y).map((m) => m.mark + m.car).join() !== T.marks(r).map((m) => m.mark + m.car).join()) ng("印", id);
+    for (const c of Object.keys(y.place)) { if (!near(y.place[c][0], y.pw[c], 1e-9)) ng("1着", id, c); if (!near(sum(y.scenarios.map((x) => x.p * (x.win[c] || 0))), y.pw[c], 1e-6)) ng("筋書きの1着", id, c); }
+    if (y.scenarios.some((x, i) => x.p !== r.scenarios[i].p) || y.pS !== r.pS || y.lead !== r.lead) ng("筋書き・前受け・主導権の確率が変わった", id);
+    if (y.fuku[0][1] < y.tri[0][3]) ng("3連複より3連単が高い", id);
+    if (!near(y.kimari.nige + y.kimari.makuri + y.kimari.sashi, 1, 1e-9)) ng("決まり手の合計", id);
+  };
+  for (const x of X) { const r = T.predict(x.input), n = x.input.n; one(r, x.id); const m = T.withOdds(r, ev(r, n), n); if (m) one(m, x.id + " オッズ込み"); for (let s = 0; s < r.lines.length; s++) one(T.given(x.input, s, s), x.id + " 選択"); }
+  if (nc < 10 || n0 < 10) ng("確かめた数が少ない", nc, n0);
+  console.log(`calib: 直した ${nc}・そのまま ${n0}(順番と印は同じ・足し算が合う)`);
+}
 console.log(`${X.length}レース 差の最大 ${worst.toExponential(2)}`);
 if (bad || worst > 1e-5) { console.log("★一致しません"); process.exit(1); }
 console.log("一致");
