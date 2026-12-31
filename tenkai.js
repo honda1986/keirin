@@ -288,6 +288,32 @@
       markCars: marks(res).map((m) => m.car), calibrated: true, calibT: T });
   }
 
+  // 番手に差される確率(ゴールで番手が先頭より先。2026-12-31〜・hikitsugi §4-86)。★アプリの表示だけ。予想の順番・記録・買い方には使わない
+  //   3連単の確率(展開だけ・calib 済み)から「2人のどちらかが3着以内に来たとき、番手が先」の割合 q を出し、実際の着順に合わせて直す(logit y = a + b × logit q)
+  //     all = 展開おまかせ / led = そのラインが主導権を取った展開(given)で、先頭が逃げたとき
+  //   2026-10-01〜12-15 の 5,045R・12,717本(全員の着順が分かるレース)で決めた。1か月ずつ除いて決めても 予想25→実際25・45→46・65→65・84→85%。どちらが先かの正解率は65%(先頭が逃げたとき68%)
+  //   先頭がバテて下がったときも「番手が先」に入る。競りのライン(先頭か番手に競り)は計算しない(seri: true だけ返す)。ガールズ・単騎は無し
+  //   ★model = 決めた展開モデルの版。モデルを作り直したら決め直す(版が違えば何も出さない)
+  const PASS = { model: "T-2026-10b", all: [0.338, 0.951], led: [0.432, 1.104] };
+  function passRaw(tri, a, b) {
+    let r1 = 0, r0 = 0;
+    for (const [x, y, z, p] of tri) { const o = [x, y, z], i = o.indexOf(a), j = o.indexOf(b); if (j >= 0 && (i < 0 || j < i)) r1 += p; else if (i >= 0) r0 += p; }
+    return r1 + r0 > 0 ? r1 / (r1 + r0) : null;
+  }
+  const passFix = (k, q) => (q == null ? null : 1 / (1 + Math.exp(-(PASS[k][0] + PASS[k][1] * logit(Math.min(0.99, Math.max(0.01, q)))))));
+  function pass(race, res) {
+    if (!MODEL || MODEL.version !== PASS.model || race.klass === "girls") return [];
+    const base = calib(res && !res.oddsMixed && !res.calibrated ? res : predict(race)), seri = race.seri || [], out = [];
+    race.lines.forEach((l, i) => {
+      if (l.length < 2) return;
+      const [a, b] = l, o = { li: i, head: a, second: b };
+      if (seri.some((q) => q.includes(a) || q.includes(b))) { out.push(Object.assign(o, { seri: true, all: null, led: null })); return; }
+      const g = calib(given(race, null, i));
+      out.push(Object.assign(o, { all: passFix("all", passRaw(base.tri, a, b)), led: g ? passFix("led", passRaw(g.tri, a, b)) : null }));
+    });
+    return out;
+  }
+
   // 予想印: 3連単の1番手の 1着-2着-3着 に ◎○▲、残りは3着以内の確率の順に △ ×(%を直した結果 calib は、直す前の印のまま)
   function marks(res) {
     const [a, b, c] = res.tri[0];
@@ -297,7 +323,7 @@
     return [["◎", a], ["○", b], ["▲", c], ["△", rest[0]], ["×", rest[1]]].filter((x) => x[1] != null).map(([m, car]) => ({ mark: m, car, win: res.place[car][0], top3: in3(car) }));
   }
 
-  const api = { load, predict, given, detach, marks, withOdds, calib, calibTop, CALIB, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
+  const api = { load, predict, given, detach, marks, withOdds, calib, calibTop, CALIB, pass, passRaw, PASS, ODDS_MIX, features, style, STYLE_NAME, get model() { return MODEL; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TENKAI = api;
 })(typeof self !== "undefined" ? self : this);

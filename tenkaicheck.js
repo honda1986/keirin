@@ -54,6 +54,30 @@ if (gWorst > 1e-12) bad++;
   if (nc < 10 || n0 < 10) ng("確かめた数が少ない", nc, n0);
   console.log(`calib: 直した ${nc}・そのまま ${n0}(順番と印は同じ・足し算が合う)`);
 }
+// pass(番手に差される確率・§4-86): 2人以上のラインごとに1つ・競りは計算しない / 3連単の足し算と合う / 元の結果は書き換えない・オッズ込みを渡しても同じ
+{
+  const ng = (...a) => { bad++; console.log("★pass", ...a); }, C = T.PASS, f = (k, q) => { const c = Math.min(0.99, Math.max(0.01, q)); return 1 / (1 + Math.exp(-C[k][0]) * Math.pow((1 - c) / c, C[k][1])); };
+  if (T.model.version !== C.model) ng("展開モデルの版が変わった。差される確率の補正(PASS)を決め直す", T.model.version, C.model);
+  let np = 0, ns = 0;
+  for (const x of X) {
+    const r = T.predict(x.input), keep = JSON.stringify(r), o = T.pass(x.input, r), big = x.input.lines.filter((l) => l.length >= 2);
+    if (JSON.stringify(r) !== keep) ng("元の結果を書き換えた", x.id);
+    if (JSON.stringify(T.pass(x.input)) !== JSON.stringify(o) || JSON.stringify(T.pass(x.input, Object.assign({}, r, { oddsMixed: true, tri: [] }))) !== JSON.stringify(o)) ng("渡す結果で変わる", x.id);
+    if (x.input.klass !== "girls" && o.length !== big.length) ng("本数", x.id, o.length, big.length);
+    for (const y of o) {
+      const l = x.input.lines[y.li]; if (l[0] !== y.head || l[1] !== y.second) ng("先頭・番手", x.id);
+      if (y.seri) { ns++; if (y.all != null || y.led != null) ng("競りなのに計算した", x.id); continue; }
+      np++;
+      const q = (tri) => { const at = (t, c) => { const i = t.slice(0, 3).indexOf(c); return i < 0 ? 9 : i; }; let u = 0, d = 0; for (const t of tri) { const i = at(t, y.head), j = at(t, y.second); if (i === j) continue; d += t[3]; if (j < i) u += t[3]; } return u / d; };
+      if (Math.abs(y.all - f("all", q(T.calib(r).tri))) > 1e-9 || Math.abs(y.led - f("led", q(T.calib(T.given(x.input, null, y.li)).tri))) > 1e-9) ng("足し算が合わない", x.id, y);
+      if (!(y.all > 0 && y.all < 1 && y.led > 0 && y.led < 1)) ng("範囲", x.id, y);
+    }
+    if (big.length) { const l = big[0], z = T.pass(Object.assign({}, x.input, { seri: [[l[1], 99]] })).find((y) => y.head === l[0]); if (x.input.klass !== "girls" && !(z && z.seri && z.all == null)) ng("競りを外していない", x.id); }
+    if (T.pass(Object.assign({}, x.input, { klass: "girls" })).length) ng("ガールズで出した", x.id);
+  }
+  if (np < 20) ng("確かめた数が少ない", np);
+  console.log(`pass: ${np}本のラインで確かめた(競りで計算しない ${ns}本)`);
+}
 console.log(`${X.length}レース 差の最大 ${worst.toExponential(2)}`);
 if (bad || worst > 1e-5) { console.log("★一致しません"); process.exit(1); }
 console.log("一致");
