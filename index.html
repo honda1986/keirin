@@ -1195,7 +1195,16 @@ function looksKdreams(text) {
 }
 
 // 形式自動判別ディスパッチャ(Gamboo基本出走データ / Kドリームス / WINTICKET)
-function parseCard(text, trackNames) {
+// ガールズ(全員が L級)なのに見出しの「Ｌ級」が無いとき grade を補う(2026-12-31〜・hikitsugi §4-88)。
+//   Kドリームスはガールズの見出しに「級」の字が無く、grade が空 → A級として採点していた(2026-08-28〜10-22・11-15〜12-31)。選手の級班は L1 と書いてある
+//   ★engine.js と index.html の両方にある。片方だけ直さないこと
+function fixGirlsGrade(p) {
+  const es = p && p.entries;
+  if (es && es.length && es.every((e) => /^[LＬ]/.test(e.grade || "")) && !/ガールズ|[LＬ]級/.test(p.grade || "")) p.grade = "Ｌ級";
+  return p;
+}
+function parseCard(text, trackNames) { return fixGirlsGrade(parseCardRaw(text, trackNames)); }
+function parseCardRaw(text, trackNames) {
   // 判定の順序が大事: Gamboo → kdreams → WINTICKET。
   // Gamboo の生データにも「県/数字/数字」に見える行があるので、Gamboo を先に確かめる。
   const looksGamboo = /基本出走データ/.test(text) || (text.match(/\([^)]*\)\/\d{1,3}\/\d{1,3}/g) || []).length >= 5;
