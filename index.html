@@ -3042,6 +3042,16 @@ function paintSim() {
     '<p class="note" style="font-size:10px;color:var(--dim)">選んだ展開になったと決め打ちしたときの見込みです。展開予想と同じモデル（2022〜26年の約11万レースで学習。材料は並び・採点表の評価順位・競走得点・脚質・決まり手・S/B・3連対率・年齢・バンク・級）。' +
     "展開は1着を通して効き、2着・3着は1着が決まったあとのモデルで出しています。倍率は混ぜていません。期待値はその展開になると決め打ちしたときの値で、展開の見込みが低いほど実際の期待値はずっと下がります。</p>";
 }
+// 3連単 上から6点の「どれか当たる見込み」と、元を取るのに必要な平均払戻(6点を100円ずつ)。2026-12-31〜・hikitsugi §4-87。表示だけ
+//   並び予想がまだのレース(全員が単騎の仮の並び)は出さない。並びを手で直したら出す
+const TAN_N = 6;
+function tanSum(tri, wait) {
+  const t = tri.slice(0, TAN_N), n = t.length, q = t.reduce((a, x) => a + x[3], 0); if (!n || !(q > 0)) return "";
+  if (wait) return '<div class="simsum" id="tkTan6" style="margin-top:8px;font-size:12px">並び予想がまだ出ていないので、当たる見込みは計算しません。</div>';
+  return '<div class="simsum" id="tkTan6" style="margin-top:8px">' + n + "点のどれか当たる見込み <b>" + Math.min(99, Math.round(q * 100)) + "%</b><br>元を取るのに必要な平均払戻 <b>約" + (Math.round(n * 100 / q / 10) * 10).toLocaleString() +
+    '円</b><br><small style="color:var(--dim)">（' + n + "点を100円ずつ＝" + n * 100 + "円）</small>" +
+    '<p class="note" style="font-size:10px;margin-top:4px">見込みは実際とほぼ同じです（2026年10〜12月の約6,300レース: 30〜40%と出たとき実際32〜34%、50〜60%のとき54〜55%）。ただし実際の平均払戻はどの見込みでも必要な額に届かず、6点を毎回買うと回収率は72〜76%でした。</p></div>';
+}
 async function paintTenkai(p, r, b) {
   const seq = ++TK_SEQ, box = $("tkBox"), mk = $("tkMarks");
   const fallback = (msg) => { box.innerHTML = '<p class="note">' + msg + "</p>"; mk.innerHTML = ""; $("tkOld").open = true; $("mkOld").open = true; $("simCard").classList.add("hidden"); };
@@ -3124,7 +3134,7 @@ async function paintTenkai(p, r, b) {
   } catch (e) { $("simCard").classList.add("hidden"); }
   // 予想印
   const why = { "◎": "1着の予想", "○": "◎が1着のときの2着", "▲": "◎○のあとの3着", "△": "3着以内の確率が次に高い", "×": "3着以内の確率が次に高い" };
-  const tan = rs.tri.slice(0, 5).map((t) => '<span class="t">' + t.slice(0, 3).map((c) => ball(c, "s")).join('<span class="eq">-</span>') + " " + (t[3] * 100).toFixed(1) + "%</span>").join("");
+  const tan = rs.tri.slice(0, TAN_N).map((t) => '<span class="t">' + t.slice(0, 3).map((c) => ball(c, "s")).join('<span class="eq">-</span>') + " " + (t[3] * 100).toFixed(1) + "%</span>").join("");
   const fuku = rs.fuku.slice(0, 5).map(([k, v]) => '<span class="t">' + ticketBalls(k, "s") + " " + (v * 100).toFixed(1) + "%</span>").join("");
   const cars = Object.keys(rs.place).map(Number).sort((x, y) => (rs.place[y][0] + rs.place[y][1] + rs.place[y][2]) - (rs.place[x][0] + rs.place[x][1] + rs.place[x][2]));
   const oddsNote = rs.oddsMixed
@@ -3134,6 +3144,7 @@ async function paintTenkai(p, r, b) {
       '</span><div><div class="mname"><span class="no">' + m.car + "</span> " + esc((ent[m.car] && ent[m.car].name) || "") + ' <span class="role">(' + pos(m.car) + ")</span></div>" +
       '<div class="mreason">' + why[m.mark] + " ・ 1着 " + pc(m.win) + " ・ 3着以内 " + pc(m.top3) + "</div></div></div>").join("") +
     '<div class="note" style="margin-top:8px">3連単（1着→2着→3着の確率）</div><div class="tk-list">' + tan + "</div>" +
+    tanSum(rs.tri, !!(ANA_ROW && ANA_ROW.noLines) && L.every((x) => x.length === 1)) +
     '<div class="note" style="margin-top:8px">3連複</div><div class="tk-list">' + fuku + "</div>" +
     (rs.calibrated ? '<p class="note" id="tkCalNote" style="font-size:10px;margin-top:4px">堅いレースは%が控えめに出ていたので、2026年10〜12月の実際の当たり方に合わせて直した%です（印と順番は同じ）。確率が高いほど倍率は低く、当たりやすい＝儲かる ではありません。</p>' : "") +
     '<details class="more" style="margin-top:8px"><summary>全員の着順の確率</summary><table class="tk-tbl"><thead><tr><th class="l">車</th><th>1着</th><th>2着</th><th>3着</th><th>3着以内</th><th>離れ</th></tr></thead><tbody>' +
