@@ -692,7 +692,7 @@
 <script src="kessoku.js?v=20261209"></script>
 <script src="fav2.js?v=20261123"></script>
 <script src="front.js"></script>
-<script src="tenkai.js?v=20261230"></script>
+<script src="tenkai.js?v=20261231"></script>
 <script>
 const T = {
   "函館": [400, 51.3, 30.61, 0, 9.8, 16.2, 25.4, 26.2, 48.3, 40.9, 52.8, 26.3, 53.9, 39.1, 9.4, 4.2, 13006, "カント緩め直線短め。海陸風あり。捲りやや不発"],
@@ -2863,6 +2863,19 @@ function detStep(res, L, lg, pc) {
   return '<div class="tk-step"><span class="no">⑦</span><div><h3>ラインで前について行けない（離れる）確率</h3>' + rowsH +
     '<p class="note" style="font-size:10px;margin-top:4px">平均は8%（番手7%・3番手12%）。15%以上を赤字。前の選手より得点が低い・年齢が高い・マークの回数が少ないほど離れやすい。離れた選手の3着以内は9%（離れなければ43%）。</p></div></div>';
 }
+// 番手に差される確率(ゴールで番手が先頭より先)。tenkai.js の pass(展開だけ・オッズは入れない)。2026-12-31〜・hikitsugi §4-86。ブラウザに古い tenkai.js が残っていたら出さない
+function passStep(inp, res, lg, pc) {
+  let ps = []; try { ps = typeof TENKAI.pass === "function" ? TENKAI.pass(inp, res) : []; } catch (e) { ps = []; }
+  if (!ps.length) return "";
+  const rowsH = ps.map((x) => {
+    if (x.seri) return '<div class="tk-sc">' + lg(x.li) + ' <small style="color:var(--dim)">競りがあるラインなので計算しません</small></div>';
+    return '<div class="tk-sc">' + lg(x.li) + " 先頭" + ball(x.head, "s") + " が 番手" + ball(x.second, "s") + " に差される" +
+      '<div class="frow"><span class="bar"><i style="width:' + Math.round(x.all * 100) + '%"></i></span><span class="pc">' + pc(x.all) + "</span></div>" +
+      (x.led == null ? "" : '<small style="color:var(--dim)">先頭が逃げたときは <b>' + pc(x.led) + "</b></small>") + "</div>";
+  }).join("");
+  return '<div class="tk-step" id="tkPass"><span class="no">差</span><div><h3>番手に差される確率（ゴールで番手が先頭より先）</h3>' + rowsH +
+    '<p class="note" style="font-size:10px;margin-top:4px">先頭がバテて下がったときや、2人とも4着以下のときも入れた%です。2026年10月〜12月15日の12,717本のラインの実際の着順に合わせた%（60〜70%と出たとき、実際は65%）。どちらが先かの正解率は約65%で、3回に1回は外れます。オッズは入れていません。</p></div></div>';
+}
 // ⑥ 決まり手(逃げ・捲り・差し)の予想。tenkai.js の kimari(筋書き×1着の位置 → 決まり手。hikitsugi §4-28)
 function kimariStep(res, pc) {
   const k = res.kimari; if (!k) return "";
@@ -3096,6 +3109,7 @@ async function paintTenkai(p, r, b) {
     '<div class="tk-step"><span class="no">④</span><div><h3>ありそうな筋書き（上から3つ）' + (rs.oddsMixed ? '<small style="color:var(--green)"> オッズ込み</small>' : "") + "</h3>" + scs + "</div></div>" +
     '<div class="tk-step"><span class="no">⑤</span><div><h3>ゴール前' + (rs.oddsMixed ? '<small style="color:var(--green)"> オッズ込み</small>' : "") + '</h3><p>主導権を取ったラインからそのまま1着が出るのは <b>' + pc(leadWin) + "</b>、別のラインの捲り・差しで1着が出るのは " + pc(1 - leadWin) + "。</p>" +
       "<p>着順の予想" + (rs.oddsMixed ? "（オッズ込み）" : "") + "は <b>1着 " + who(a) + "</b> → 2着 " + who(b2) + " → 3着 " + who(c3) + "。</p></div></div>" +
+    passStep(tenkaiInput(p, r, b), res, lg, pc) +
     '<details class="more tkmore"><summary>展開をくわしく（⑥決まり手・⑦離れる確率・★セオリー）</summary>' +
     kimariStep(rs, pc) +
     detStep(res, L, lg, pc) +
