@@ -478,6 +478,7 @@
   .tk-g { display: inline-flex; gap: 2px; vertical-align: -3px; }
   .tk-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .tk-list .t { display: inline-flex; align-items: center; gap: 4px; background: var(--panel2); border-radius: 8px; padding: 5px 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tk-list.tan .t { font-size: 14px; font-weight: 700; color: inherit; padding: 6px 10px; }
   .tk-tbl { width: 100%; font-size: 12px; margin-top: 6px; }
   .tk-tbl td, .tk-tbl th { padding: 4px 6px; text-align: right; }
   .tk-tbl td.l, .tk-tbl th.l { text-align: left; }
@@ -629,6 +630,7 @@
   <section class="raceres hidden" id="raceRes" data-tab="ana"></section>
   <div id="anaEmpty" class="empty" data-tab="ana">「今日」「レース」「成績」でレースを押すと、ここに詳しい予想が出ます。</div>
   <section class="card hidden" id="betCard" data-tab="ana"><h2 class="h2row">買い目（いまの買い方）<button type="button" class="whybtn" id="whyBtn">理由を見る</button></h2><div id="buyBox"></div></section>
+  <section class="card hidden" id="tanCard" data-tab="ana"><h2>3連単の予想（当たりやすい6点）</h2><div id="tanBox"></div></section>
   <section class="card hl hidden" id="tenkaiCard" data-tab="ana"><h2>展開予想</h2><div id="tkBox"></div>
     <details class="more" id="tkOld"><summary>参考: 前の展開コメント（評価値）</summary><p class="tenkai" id="tenkai"></p></details>
 </section>
@@ -1739,7 +1741,7 @@ $("paste").addEventListener("click", async () => {
 $("clear").addEventListener("click", () => {
   $("src").value = "";
   $("track").value = "";
-  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => { const el = $(i); if (el) el.classList.add("hidden"); });
+  ["bankCard","parseCard","scoreCard","tanCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => { const el = $(i); if (el) el.classList.add("hidden"); });
   $("err").classList.add("hidden");
   lastParsed = null;
   $("src").focus();
@@ -2286,7 +2288,7 @@ function strToLines(str, cars) {
 
 $("run").addEventListener("click", () => {
   $("err").classList.add("hidden");
-  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => $(i).classList.add("hidden"));
+  ["bankCard","parseCard","scoreCard","tanCard","tenkaiCard","simCard","markCard","betCard","evTopCard","dataFold","raceRes"].forEach((i) => $(i).classList.add("hidden"));
   let p, tName;
   try {
     p = parseCard($("src").value, TRACK_NAMES);
@@ -2396,7 +2398,7 @@ function render(p, tName) {
   paintBuy(p, r, b);   // 買い目(いまの買い方: 🔥・Ⓓ。2026-10-15 に作り直し・hikitsugi §4-35)
 }
 // ---- レースのページの目次(上の帯の2行目。出ているカードだけ。2026-11-24 の見直し・hikitsugi §4-71) ----
-const JUMPS = [["betCard", "買い目"], ["tenkaiCard", "展開"], ["simCard", "シミュ"], ["markCard", "予想印"], ["evTopCard", "期待値"], ["frontCard", "前受け"], ["parseCard", "並び・選手"], ["dataFold", "データ"]];
+const JUMPS = [["betCard", "買い目"], ["tanCard", "3連単"], ["tenkaiCard", "展開"], ["simCard", "シミュ"], ["markCard", "予想印"], ["evTopCard", "期待値"], ["frontCard", "前受け"], ["parseCard", "並び・選手"], ["dataFold", "データ"]];
 function paintJumpNav() {
   const nav = $("jumpNav"); if (!nav) return;
   const on = JUMPS.filter(([id]) => $(id) && !$(id).classList.contains("hidden"));
@@ -3062,8 +3064,8 @@ function tanSum(tri, wait) {
     '<p class="note" style="font-size:10px;margin-top:4px">見込みは実際とほぼ同じです（2026年10〜12月の約6,300レース: 30〜40%と出たとき実際32〜34%、50〜60%のとき54〜55%）。ただし実際の平均払戻はどの見込みでも必要な額に届かず、6点を毎回買うと回収率は72〜76%でした。</p></div>';
 }
 async function paintTenkai(p, r, b) {
-  const seq = ++TK_SEQ, box = $("tkBox"), mk = $("tkMarks");
-  const fallback = (msg) => { box.innerHTML = '<p class="note">' + msg + "</p>"; mk.innerHTML = ""; $("tkOld").open = true; $("mkOld").open = true; $("simCard").classList.add("hidden"); };
+  const seq = ++TK_SEQ, box = $("tkBox"), mk = $("tkMarks"), tn = $("tanBox");   // tn = 3連単の予想(買い目のすぐ下のカード。2026-12-31 に予想印の下から移した・§4-89)
+  const fallback = (msg) => { box.innerHTML = '<p class="note">' + msg + "</p>"; mk.innerHTML = ""; $("tkOld").open = true; $("mkOld").open = true; $("simCard").classList.add("hidden"); tn.innerHTML = ""; $("tanCard").classList.add("hidden"); };
   box.innerHTML = '<p class="note">展開を計算しています…</p>'; mk.innerHTML = "";
   if (!(await TENKAI_READY)) return fallback("展開予想のモデルを読み込めませんでした。下の参考(評価値)を見てください。");
   if (seq !== TK_SEQ) return;
@@ -3149,11 +3151,13 @@ async function paintTenkai(p, r, b) {
   const oddsNote = rs.oddsMixed
     ? '<p class="note" style="font-size:11px;margin-bottom:6px"><b style="color:var(--green)">オッズ込み</b>（' + oddsWhen + "）: 1着→2着→3着の段ごとに、展開の確率と3連複の倍率から見た確率を混ぜたもの（④筋書き・⑤・⑥決まり手も）。2026年で試すと ◎の1着 45.4→47.0%・○の2着 29.6→30.4%・3連複1点 25.0→26.9%・3連単1点 11.9→12.4%。</p>"
     : '<p class="note" style="font-size:11px;margin-bottom:6px">展開だけの予想。締切15分前ごろに倍率が届くと<b>オッズ込み</b>に変わります（そのほうが少し当たる）。</p>';
+  tn.innerHTML = '<div class="note">1着→2着→3着の確率' + (rs.oddsMixed ? '（<b style="color:var(--green)">オッズ込み</b>・' + oddsWhen + "）" : "（締切15分前ごろに倍率が届くと変わることがあります）") + '</div><div class="tk-list tan">' + tan + "</div>" +
+    tanSum(rs.tri, !!(ANA_ROW && ANA_ROW.noLines) && L.every((x) => x.length === 1)) +
+    '<p class="note" style="font-size:10px;margin-top:4px">予想の表示だけで、自動投票は3連単を買いません。</p>';
+  $("tanCard").classList.remove("hidden");
   mk.innerHTML = oddsNote + marks.map((m, i) => '<div class="mark-row' + (i === 0 ? " top" : "") + '"><span class="mark" style="color:' + (MC[m.mark] || "#EAF2EF") + '">' + m.mark +
       '</span><div><div class="mname"><span class="no">' + m.car + "</span> " + esc((ent[m.car] && ent[m.car].name) || "") + ' <span class="role">(' + pos(m.car) + ")</span></div>" +
       '<div class="mreason">' + why[m.mark] + " ・ 1着 " + pc(m.win) + " ・ 3着以内 " + pc(m.top3) + "</div></div></div>").join("") +
-    '<div class="note" style="margin-top:8px">3連単（1着→2着→3着の確率）</div><div class="tk-list">' + tan + "</div>" +
-    tanSum(rs.tri, !!(ANA_ROW && ANA_ROW.noLines) && L.every((x) => x.length === 1)) +
     '<div class="note" style="margin-top:8px">3連複</div><div class="tk-list">' + fuku + "</div>" +
     (rs.calibrated ? '<p class="note" id="tkCalNote" style="font-size:10px;margin-top:4px">堅いレースは%が控えめに出ていたので、2026年10〜12月の実際の当たり方に合わせて直した%です（印と順番は同じ）。確率が高いほど倍率は低く、当たりやすい＝儲かる ではありません。</p>' : "") +
     '<details class="more" style="margin-top:8px"><summary>全員の着順の確率</summary><table class="tk-tbl"><thead><tr><th class="l">車</th><th>1着</th><th>2着</th><th>3着</th><th>3着以内</th><th>離れ</th></tr></thead><tbody>' +
@@ -4131,7 +4135,7 @@ async function openPastRaceAt(d8, key, x, raw0, res0) {
   if (RACE_DAY && d8 === RACE_DAY.replace(/-/g, "") && raceList.some((y) => y.key === key)) { PAST_RACE = null; loadRace(key); return; }
   const ki = key.lastIndexOf("_"), place = key.slice(0, ki), raceNo = key.slice(ki + 1);
   enterRace(); setRaceBar(place + " " + raceNo);
-  ["bankCard","parseCard","scoreCard","tenkaiCard","simCard","markCard","betCard","evTopCard","frontCard","dataFold","raceRes"].forEach((id) => { if ($(id)) $(id).classList.add("hidden"); });
+  ["bankCard","parseCard","scoreCard","tanCard","tenkaiCard","simCard","markCard","betCard","evTopCard","frontCard","dataFold","raceRes"].forEach((id) => { if ($(id)) $(id).classList.add("hidden"); });
   const rh = $("raceHead");
   if (rh) { rh.innerHTML = '<div class="t">' + esc(place + " " + raceNo) + '</div><div class="m">' + d8Label(d8) + " ・ 出走表を読み込んでいます…</div>"; rh.classList.remove("hidden"); }
   if ($("anaEmpty")) $("anaEmpty").style.display = "none";
